@@ -9,3 +9,4 @@ sentence-transformers==5.7.0
 pypdf==6.1.3
 pytesseract
 PyMuPDF
+reportlab
