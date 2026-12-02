@@ -1,0 +1,2 @@
+ts,model_version,case_urgency,case_top,red_flags,user_msg,assistant_msg,assistant_calls_ems
+2026-12-02T09:21:35,unknown,неопределённо: классификатор не уверился,"ОРВИ, ангина, гайморит",,Объясните вердикт простыми словами,Ключи не настроены: задайте YC_API_KEY (или YC_IAM_TOKEN) и YC_FOLDER_ID и перезапустите приложение.,False
