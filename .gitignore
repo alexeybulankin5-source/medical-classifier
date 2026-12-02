@@ -7,3 +7,4 @@ cls_stats.json
 unknown_queries.txt
 *.pdf
 dataset_full_backup.csv
+chat_log.csv
