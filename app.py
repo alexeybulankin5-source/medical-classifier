@@ -23,6 +23,30 @@ st.markdown("""
     }
     .stButton > button { border-color: #009688; color: #00695C; }
     .stButton > button:hover { background-color: #B2DFDB; }
+    /* --- докрутка: насыщенная бирюза --- */
+    .stButton > button {
+        background-color: #00897B; color: #FFFFFF;
+        border: none; border-radius: 20px; font-weight: 600;
+    }
+    .stButton > button:hover {
+        background-color: #00695C; color: #FFFFFF;
+        transform: translateY(-1px);
+        box-shadow: 0 3px 10px rgba(0, 105, 92, 0.25);
+    }
+    .stButton > button:focus { box-shadow: 0 0 0 3px rgba(0, 137, 123, 0.35); }
+    [data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #B2DFDB 0%, #E0F2F1 45%, #F4FBFA 100%);
+    }
+    [data-testid="stSidebar"] h1,
+    [data-testid="stSidebar"] h2,
+    [data-testid="stSidebar"] h3 { color: #00695C; }
+    h1, h2, h3 { color: #00695C; }
+    [data-testid="stExpander"] details { border: 1px solid #B2DFDB; border-radius: 10px; }
+    [data-testid="stExpander"] summary { color: #00695C; font-weight: 600; }
+    .stAlert { border-radius: 10px; }
+    a { color: #00897B; }
+    hr { border-color: #B2DFDB; }
+    /* --- конец докрутки --- */
 </style>
 """, unsafe_allow_html=True)
 # --- конец настройки страницы и темы ---
