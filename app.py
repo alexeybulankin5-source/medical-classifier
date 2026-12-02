@@ -756,6 +756,9 @@ with tab1:
                         _order = np.argsort(_sims_np)[::-1]
                         _cands = [(CLASS_NAMES[k], float(_sims_np[k])) for k in _order[:3]]
                         _lead, _lead_sc = (_cands[0] if _cands else ('', 0.0))
+                        if is_gibberish_query(user_input):
+                            _lead_sc = 0.0
+                            _cands = [(_lead, 0.0)] + _cands[1:]
                         _gap = (_lead_sc - _cands[1][1]) if len(_cands) > 1 else 1.0
                         if _lead_sc < 0.45:
                             st.info("Ни один из знакомых мне диагнозов не набирает достаточного сходства. Это не значит, что жалобы незначительны — просто картина не похожа на то, что я знаю.")
