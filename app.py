@@ -13,6 +13,20 @@ except ImportError:
 from sentence_transformers import SentenceTransformer
 from sklearn.metrics.pairwise import cosine_similarity
 
+# --- НАСТРОЙКА СТРАНИЦЫ И ВИЗУАЛЬНАЯ ТЕМА (бирюза) ---
+st.set_page_config(page_title="Медицинский ассистент", page_icon="🩺", layout="wide")
+st.markdown("""
+<style>
+    h1, h2, h3 { color: #00796B; }
+    [data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #E0F2F1 0%, #F4FBFA 60%);
+    }
+    .stButton > button { border-color: #009688; color: #00695C; }
+    .stButton > button:hover { background-color: #B2DFDB; }
+</style>
+""", unsafe_allow_html=True)
+# --- конец настройки страницы и темы ---
+
 # --- ПУТИ К ФАЙЛАМ ---
 PROJECT_PATH = os.path.dirname(os.path.abspath(__file__))
 KB_PATH = os.path.join(PROJECT_PATH, 'knowledge.json')
