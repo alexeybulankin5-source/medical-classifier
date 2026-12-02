@@ -25,7 +25,7 @@ at.text_area[0].set_value('болит горло сильно и темпера�
 at.button[0].click(); at.run()
 info = [x.value for x in at.info]
 check('нет исключений (жалобы)', len(at.exception) == 0)
-check('лидер с оговоркой', any('Лидирует' in x and 'отстаёт' in x for x in info))
+check('честная неопределённость', any('Точно определить не удалось' in x for x in info))
 check('нет честного «не знаю»', not any('не набирает' in x for x in info))
 
 # 2. Gibberish: честное «не знаю», без направлений
