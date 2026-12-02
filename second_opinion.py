@@ -82,8 +82,9 @@ def ask_yandex_gpt(system_text, user_text, history=None,
             "completionOptions": {"temperature": temperature,
                                   "maxTokens": max_tokens},
             "messages": msgs}
+    _scheme = "Bearer" if os.environ.get("YC_IAM_TOKEN", "").strip() and key == os.environ["YC_IAM_TOKEN"].strip() else "Api-Key"
     req = urllib.request.Request(_URL, data=json.dumps(body).encode("utf-8"),
-        headers={"Authorization": "Api-Key " + key,
+        headers={"Authorization": _scheme + " " + key,
                  "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:

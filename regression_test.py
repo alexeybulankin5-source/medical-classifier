@@ -9,6 +9,9 @@ def check(name, cond):
     print(('PASS' if cond else 'FAIL'), '-', name)
 
 def fresh():
+    # тест №4 проверяет деградацию без ключей — очищаем окружение независимо от ноутбука
+    for k in ('YC_API_KEY', 'YC_IAM_TOKEN', 'YC_FOLDER_ID'):
+        os.environ.pop(k, None)
     for m in ('app', 'adaptive', 'second_opinion', 'safety', 'chat_log'):
         sys.modules.pop(m, None)
     from streamlit.testing.v1 import AppTest
