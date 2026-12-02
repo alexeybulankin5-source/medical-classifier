@@ -469,322 +469,335 @@ with tab1:
     
     if _pending or st.button("Определить диагноз", key="btn_classify"):
         if user_input.strip():
-            with st.spinner("Анализ..."):
-                try:
-                    # Кодируем запрос
-                    user_emb = encoder.encode(["query: " + user_input])[0]
-                    sims = get_scores_for_names(user_input, CLASS_NAMES)
+            from safety import assess as _pre_assess
+            _fl_pre = _pre_assess(user_input)
+            if _fl_pre:
+                st.error("🚨 В ваших жалобах есть признаки возможного острого состояния. Вызовите скорую: [103](tel:103) или [112](tel:112). Не добирайтесь до больницы сами.")
+                for _f in _fl_pre:
+                    st.error("🚨 " + str(_f.get("message", _f.get("title", "красный флаг"))))
+                st.session_state["last_case"] = {
+                    "text": user_input,
+                    "top": "классификация не проводилась — экстренный случай",
+                    "urgency": "СРОЧНО: " + "; ".join(
+                        str(_f.get("message", _f.get("title", "красный флаг"))) for _f in _fl_pre),
+                }
+            else:
+                with st.spinner("Анализ..."):
+                    try:
+                        # Кодируем запрос
+                        user_emb = encoder.encode(["query: " + user_input])[0]
+                        sims = get_scores_for_names(user_input, CLASS_NAMES)
                     
-                    # --- переранжировка по ответам уточняющих вопросов ---
-                    _ans = st.session_state.pop("adaptive_answers", None)
-                    if _ans:
-                        try:
-                            import adaptive as _adaptive
-                            _by = {str(CLASS_NAMES[j]): float(sims[j]) for j in range(len(CLASS_NAMES))}
-                            _adj = _adaptive.rerank(_by, _ans)
-                            sims = np.asarray([_adj.get(str(n), 0.0) for n in CLASS_NAMES], dtype=np.float32)
-                        except Exception as _e:
-                            st.warning(f"переранжировка пропущена: {_e}")
-                    best_idx = _tiebreak_pick(sims, user_input)
-                    best_score = sims[best_idx]
-                    if is_gibberish_query(user_input):
-                        best_score = 0.0
-                    found_class_id = CLASS_NAMES[best_idx]
-
-                    top5 = [CLASS_NAMES[i] for i in np.argsort(sims)[::-1][:5]]
-                    _override, _redflag_missing = _redflag_check(user_input, top5)
-                    if not _override:
-                        _override = _bp_override(user_input, top5)
-                        if not _override:
-                            _override = _allergy_override(user_input, top5)
-                            if not _override:
-                                _override = _tonsil_override(user_input, top5)
-                                if not _override:
-                                    _override = _symptom_override(user_input, top5)
-                    _rule_override = bool(_override)
-                    if _override and _override != found_class_id:
-                        best_idx = CLASS_NAMES.index(_override)
+                        # --- переранжировка по ответам уточняющих вопросов ---
+                        _ans = st.session_state.pop("adaptive_answers", None)
+                        if _ans:
+                            try:
+                                import adaptive as _adaptive
+                                _by = {str(CLASS_NAMES[j]): float(sims[j]) for j in range(len(CLASS_NAMES))}
+                                _adj = _adaptive.rerank(_by, _ans)
+                                sims = np.asarray([_adj.get(str(n), 0.0) for n in CLASS_NAMES], dtype=np.float32)
+                            except Exception as _e:
+                                st.warning(f"переранжировка пропущена: {_e}")
+                        best_idx = _tiebreak_pick(sims, user_input)
                         best_score = sims[best_idx]
-                        found_class_id = _override
-                    if _redflag_missing:
-                        st.error("⚠️ Похожие симптомы встречаются при опасных состояниях "
-                                 f"(например, {_redflag_missing}). Если они выражены или нарастают — "
-                                 "немедленно обратитесь к врачу или вызовите скорую помощь.")
+                        if is_gibberish_query(user_input):
+                            best_score = 0.0
+                        found_class_id = CLASS_NAMES[best_idx]
+
+                        top5 = [CLASS_NAMES[i] for i in np.argsort(sims)[::-1][:5]]
+                        _override, _redflag_missing = _redflag_check(user_input, top5)
+                        if not _override:
+                            _override = _bp_override(user_input, top5)
+                            if not _override:
+                                _override = _allergy_override(user_input, top5)
+                                if not _override:
+                                    _override = _tonsil_override(user_input, top5)
+                                    if not _override:
+                                        _override = _symptom_override(user_input, top5)
+                        _rule_override = bool(_override)
+                        if _override and _override != found_class_id:
+                            best_idx = CLASS_NAMES.index(_override)
+                            best_score = sims[best_idx]
+                            found_class_id = _override
+                        if _redflag_missing:
+                            st.error("⚠️ Похожие симптомы встречаются при опасных состояниях "
+                                     f"(например, {_redflag_missing}). Если они выражены или нарастают — "
+                                     "немедленно обратитесь к врачу или вызовите скорую помощь.")
                     
-                    st.session_state["adaptive_ctx"] = (user_input, top5)
-                    st.session_state["adaptive_tours"] = 0
+                        st.session_state["adaptive_ctx"] = (user_input, top5)
+                        st.session_state["adaptive_tours"] = 0
 
-                    # Логируем неизвестный запрос
-                    log_unknown_query(user_input)
+                        # Логируем неизвестный запрос
+                        log_unknown_query(user_input)
                     
-                    # --- ВЫВОД РЕЗУЛЬТАТОВ: danger -> confident -> направления ---
-                    p = pl.score_parts(user_input, np.asarray(sims))
-                    if p["danger"]:
-                        st.error("🚨 В ваших жалобах есть признаки возможного острого состояния. "
-                                 "Вызовите скорую: [103](tel:103) или [112](tel:112). "
-                                 "Не добирайтесь до больницы сами.")
-                        st.session_state["last_case"] = {
-                            'text': user_input,
-                            'top': ', '.join(top5[:3]),
-                            'urgency': 'СРОЧНО: признаки острого состояния — скорая',
-                        }
-                    if p["confident"] or (_override and best_score >= 0.30):
+                        # --- ВЫВОД РЕЗУЛЬТАТОВ: danger -> confident -> направления ---
+                        p = pl.score_parts(user_input, np.asarray(sims))
+                        if p["danger"]:
+                            st.error("🚨 В ваших жалобах есть признаки возможного острого состояния. "
+                                     "Вызовите скорую: [103](tel:103) или [112](tel:112). "
+                                     "Не добирайтесь до больницы сами.")
+                            st.session_state["last_case"] = {
+                                'text': user_input,
+                                'top': ', '.join(top5[:3]),
+                                'urgency': 'СРОЧНО: признаки острого состояния — скорая',
+                            }
+                        if p["confident"] or (_override and best_score >= 0.30):
 
-                        # --- конкретный диагноз важнее симптомного класса ---
-                        _SYMPTOMATIC_CLASSES = {"Боли в животе", "Боли в спине", "Боли в горле",
-                            "Боли в грудной клетке", "Головная боль", "Болезни сердца",
-                            "Рвота", "Лихорадка", "Головокружение", "Запор",
-                            "Кожная сыпь у детей", "Повышение температуры тела у детей"}
-                        _SYMPTOMATIC_CLASSES_L = {x.lower() for x in _SYMPTOMATIC_CLASSES}
-                        _EXOTIC_L = {"птичий грипп", "лихорадка эбола", "желтая лихорадка",
-                            "жёлтая лихорадка", "лихорадка денге", "сенная лихорадка",
-                            "геморрагическая лихорадка с почечным синдромом", "глпс"}
-                        _SYMPTOM_PREFS_RAW = {
-                            "рвота": ["пищевое отравление", "острый аппендицит", "холера",
-                                "сотрясение головного мозга", "перитонит", "кишечная непроходимость"],
-                            "боли в животе": ["острый аппендицит", "перитонит", "панкреатит",
-                                "желчнокаменная болезнь", "пищевое отравление"],
-                            "боли в спине": ["остеохондроз поясничный", "грыжа поясничного",
-                                "миозит шеи", "пиелонефрит"],
-                            "боли в горле": ["хронический тонзиллит", "фарингит", "ларингит"],
-                            "боли в грудной клетке": ["инфаркт миокарда", "стенокардия",
-                                "межрёберная невралгия", "остеохондроз грудной"],
-                            "головная боль": ["мигрень", "головная боль напряжения",
-                                "синусит", "менингит", "гипертонический криз"],
-                            "головокружение": ["гипотония", "гипертонический криз",
-                                "железодефицитная анемия"],
-                            "запор": ["дисбактериоз", "синдром раздраженного кишечника"],
-                            "диарея": ["пищевое отравление", "кишечная инфекция у детей",
-                                "синдром раздраженного кишечника", "холера"],
-                            "лихорадка": ["грипп", "орви", "пневмония", "острый аппендицит"],
-                            "повышение температуры тела у детей": ["орви", "кишечная инфекция у детей"],
-                            "кожная сыпь у детей": ["ветрянка", "детская розеола"],
-                        }
-                        _SYMPTOM_PREFS = {}
-                        _ALL_LOWER = [n.lower() for n in CLASS_NAMES]
-                        for _sk, _subs in _SYMPTOM_PREFS_RAW.items():
-                            _hits = []
-                            for _sub in _subs:
-                                for _i, _nl in enumerate(_ALL_LOWER):
-                                    if _sub in _nl:
-                                        _hits.append(CLASS_NAMES[_i])
-                                        break
-                            if _hits:
-                                _SYMPTOM_PREFS[_sk] = _hits
-                        try:
-                            _sims_np = np.asarray(sims)
-                            _order = np.argsort(_sims_np)[::-1]
-                            if found_class_id.lower() in _SYMPTOMATIC_CLASSES_L:
-                                _pref = None
-                                for _sk, _cands in _SYMPTOM_PREFS.items():
-                                    if _sk in found_class_id.lower():
-                                        _pref = _cands
-                                        break
-                                _thr = float(best_score) - 0.10
-                                _best = None
-                                for _k in _order:
-                                    if float(_sims_np[_k]) < _thr:
-                                        break
-                                    _nl = CLASS_NAMES[_k].lower()
-                                    if _nl in _SYMPTOMATIC_CLASSES_L or _nl in _EXOTIC_L:
-                                        continue
-                                    if _pref is None:
-                                        _best = _k
-                                        break
-                                    if any(_s.lower() == _nl for _s in _pref):
-                                        _best = _k
-                                        break
-                                if _best is not None:
-                                    found_class_id = CLASS_NAMES[_best]
-                                    best_score = float(_sims_np[_best])
-                        except Exception:
-                            pass
-                        data = kb[found_class_id]
+                            # --- конкретный диагноз важнее симптомного класса ---
+                            _SYMPTOMATIC_CLASSES = {"Боли в животе", "Боли в спине", "Боли в горле",
+                                "Боли в грудной клетке", "Головная боль", "Болезни сердца",
+                                "Рвота", "Лихорадка", "Головокружение", "Запор",
+                                "Кожная сыпь у детей", "Повышение температуры тела у детей"}
+                            _SYMPTOMATIC_CLASSES_L = {x.lower() for x in _SYMPTOMATIC_CLASSES}
+                            _EXOTIC_L = {"птичий грипп", "лихорадка эбола", "желтая лихорадка",
+                                "жёлтая лихорадка", "лихорадка денге", "сенная лихорадка",
+                                "геморрагическая лихорадка с почечным синдромом", "глпс"}
+                            _SYMPTOM_PREFS_RAW = {
+                                "рвота": ["пищевое отравление", "острый аппендицит", "холера",
+                                    "сотрясение головного мозга", "перитонит", "кишечная непроходимость"],
+                                "боли в животе": ["острый аппендицит", "перитонит", "панкреатит",
+                                    "желчнокаменная болезнь", "пищевое отравление"],
+                                "боли в спине": ["остеохондроз поясничный", "грыжа поясничного",
+                                    "миозит шеи", "пиелонефрит"],
+                                "боли в горле": ["хронический тонзиллит", "фарингит", "ларингит"],
+                                "боли в грудной клетке": ["инфаркт миокарда", "стенокардия",
+                                    "межрёберная невралгия", "остеохондроз грудной"],
+                                "головная боль": ["мигрень", "головная боль напряжения",
+                                    "синусит", "менингит", "гипертонический криз"],
+                                "головокружение": ["гипотония", "гипертонический криз",
+                                    "железодефицитная анемия"],
+                                "запор": ["дисбактериоз", "синдром раздраженного кишечника"],
+                                "диарея": ["пищевое отравление", "кишечная инфекция у детей",
+                                    "синдром раздраженного кишечника", "холера"],
+                                "лихорадка": ["грипп", "орви", "пневмония", "острый аппендицит"],
+                                "повышение температуры тела у детей": ["орви", "кишечная инфекция у детей"],
+                                "кожная сыпь у детей": ["ветрянка", "детская розеола"],
+                            }
+                            _SYMPTOM_PREFS = {}
+                            _ALL_LOWER = [n.lower() for n in CLASS_NAMES]
+                            for _sk, _subs in _SYMPTOM_PREFS_RAW.items():
+                                _hits = []
+                                for _sub in _subs:
+                                    for _i, _nl in enumerate(_ALL_LOWER):
+                                        if _sub in _nl:
+                                            _hits.append(CLASS_NAMES[_i])
+                                            break
+                                if _hits:
+                                    _SYMPTOM_PREFS[_sk] = _hits
+                            try:
+                                _sims_np = np.asarray(sims)
+                                _order = np.argsort(_sims_np)[::-1]
+                                if found_class_id.lower() in _SYMPTOMATIC_CLASSES_L:
+                                    _pref = None
+                                    for _sk, _cands in _SYMPTOM_PREFS.items():
+                                        if _sk in found_class_id.lower():
+                                            _pref = _cands
+                                            break
+                                    _thr = float(best_score) - 0.10
+                                    _best = None
+                                    for _k in _order:
+                                        if float(_sims_np[_k]) < _thr:
+                                            break
+                                        _nl = CLASS_NAMES[_k].lower()
+                                        if _nl in _SYMPTOMATIC_CLASSES_L or _nl in _EXOTIC_L:
+                                            continue
+                                        if _pref is None:
+                                            _best = _k
+                                            break
+                                        if any(_s.lower() == _nl for _s in _pref):
+                                            _best = _k
+                                            break
+                                    if _best is not None:
+                                        found_class_id = CLASS_NAMES[_best]
+                                        best_score = float(_sims_np[_best])
+                            except Exception:
+                                pass
+                            data = kb[found_class_id]
 
-                        is_urgent = data.get('urgent', False)
-                        diagnosis_text = data.get('desc', 'Описание диагноза не найдено в базе знаний.')
+                            is_urgent = data.get('urgent', False)
+                            diagnosis_text = data.get('desc', 'Описание диагноза не найдено в базе знаний.')
                         
-                        st.subheader(f"Возможный диагноз: {found_class_id}")
-                        try:
-                            _sims_np2 = np.asarray(sims)
-                            _order2 = np.argsort(_sims_np2)[::-1]
-                            _top = [(CLASS_NAMES[k], float(_sims_np2[k])) for k in _order2[:3]]
+                            st.subheader(f"Возможный диагноз: {found_class_id}")
                             try:
                                 _sims_np2 = np.asarray(sims)
                                 _order2 = np.argsort(_sims_np2)[::-1]
-                                _seen = {found_class_id.lower()}
-                                _ovr_raw1 = CLASS_NAMES[_order2[0]] if len(_order2) else None
-                                _ovr_flag = _ovr_raw1 is not None and _ovr_raw1.lower() != found_class_id.lower()
-                                _ovr_sc = float(_sims_np2[CLASS_NAMES.index(found_class_id)]) if found_class_id in CLASS_NAMES else float(best_score)
-                                _top = [(found_class_id, _ovr_sc)]
-                                if _ovr_flag:
-                                    st.caption("Первая позиция определена правилом (красный флаг/оверрайд), а не сырым сходством")
-                                for _k in _order2:
-                                    _nl = CLASS_NAMES[_k].lower()
-                                    if _nl in _EXOTIC_L:
-                                        continue
-                                    if _nl in _seen:
-                                        continue
-                                    _seen.add(_nl)
-                                    _top.append((CLASS_NAMES[_k], float(_sims_np2[_k])))
-                                    if len(_top) >= 5:
-                                        break
-                                st.caption("Вероятности диагнозов: " + "; ".join(f"{n} — {s:.2f}" for n, s in _top[:3]))
+                                _top = [(CLASS_NAMES[k], float(_sims_np2[k])) for k in _order2[:3]]
+                                try:
+                                    _sims_np2 = np.asarray(sims)
+                                    _order2 = np.argsort(_sims_np2)[::-1]
+                                    _seen = {found_class_id.lower()}
+                                    _ovr_raw1 = CLASS_NAMES[_order2[0]] if len(_order2) else None
+                                    _ovr_flag = _ovr_raw1 is not None and _ovr_raw1.lower() != found_class_id.lower()
+                                    _ovr_sc = float(_sims_np2[CLASS_NAMES.index(found_class_id)]) if found_class_id in CLASS_NAMES else float(best_score)
+                                    _top = [(found_class_id, _ovr_sc)]
+                                    if _ovr_flag:
+                                        st.caption("Первая позиция определена правилом (красный флаг/оверрайд), а не сырым сходством")
+                                    for _k in _order2:
+                                        _nl = CLASS_NAMES[_k].lower()
+                                        if _nl in _EXOTIC_L:
+                                            continue
+                                        if _nl in _seen:
+                                            continue
+                                        _seen.add(_nl)
+                                        _top.append((CLASS_NAMES[_k], float(_sims_np2[_k])))
+                                        if len(_top) >= 5:
+                                            break
+                                    st.caption("Вероятности диагнозов: " + "; ".join(f"{n} — {s:.2f}" for n, s in _top[:3]))
+                                except Exception:
+                                    pass
+                                _URGENT_CLASSES_L = {c.lower() for c in ['инсульт', 'инфаркт миокарда', 'тромбоэмболия лёгочной артерии'] + [t for _, _, t in _REDFLAG_RULES]}
+                                if found_class_id.lower() in _URGENT_CLASSES_L:
+                                    st.error("🚨 Этот диагноз требует неотложной помощи. Вызовите скорую: 103 или 112.")
                             except Exception:
                                 pass
-                            _URGENT_CLASSES_L = {c.lower() for c in ['инсульт', 'инфаркт миокарда', 'тромбоэмболия лёгочной артерии'] + [t for _, _, t in _REDFLAG_RULES]}
-                            if found_class_id.lower() in _URGENT_CLASSES_L:
-                                st.error("🚨 Этот диагноз требует неотложной помощи. Вызовите скорую: 103 или 112.")
-                        except Exception:
-                            pass
-                        _full = diagnosis_text if isinstance(diagnosis_text, str) else str(diagnosis_text)
-                        _short = _full.strip()[:280].rsplit(' ', 1)[0] if len(_full.strip()) > 280 else _full.strip()
-                        st.write(_short + ('…' if len(_full.strip()) > 280 else ''))
-                        if len(_full.strip()) > 280:
-                            with st.expander("Показать полностью"):
-                                st.write(_full)
-                        _lctx = st.session_state.get("lab_context")
-                        if _lctx:
-                            _pats = _lctx.get("patterns", [])
-                            _vals = _lctx.get("values", {})
-                            if _pats:
-                                st.info("🧪 В разобранных анализах найдено: " + ", ".join(_pats) +
-                                        ". Это дополняет картину по жалобам — при оценке диагноза учитывайте оба источника.")
-                            elif _vals:
-                                st.info("🧪 Ранее разобран бланк анализов (явных паттернов не найдено). Показатели: " +
-                                        ", ".join(sorted(_vals))[:300] + ".")
+                            _full = diagnosis_text if isinstance(diagnosis_text, str) else str(diagnosis_text)
+                            _short = _full.strip()[:280].rsplit(' ', 1)[0] if len(_full.strip()) > 280 else _full.strip()
+                            st.write(_short + ('…' if len(_full.strip()) > 280 else ''))
+                            if len(_full.strip()) > 280:
+                                with st.expander("Показать полностью"):
+                                    st.write(_full)
+                            _lctx = st.session_state.get("lab_context")
+                            if _lctx:
+                                _pats = _lctx.get("patterns", [])
+                                _vals = _lctx.get("values", {})
+                                if _pats:
+                                    st.info("🧪 В разобранных анализах найдено: " + ", ".join(_pats) +
+                                            ". Это дополняет картину по жалобам — при оценке диагноза учитывайте оба источника.")
+                                elif _vals:
+                                    st.info("🧪 Ранее разобран бланк анализов (явных паттернов не найдено). Показатели: " +
+                                            ", ".join(sorted(_vals))[:300] + ".")
 
-                        # --- Вывод рекомендаций (фолбэк на шаги подтверждения из KB) ---
-                        recommendations = data.get('recommendations') or data.get('confirm') or []
-                        if recommendations:
-                            st.markdown("**🩺 Рекомендации:**")
-                            if isinstance(recommendations, list):
-                                for rec in recommendations:
-                                    st.write(f"• {rec}")
-                            else:
-                                st.write(recommendations)
+                            # --- Вывод рекомендаций (фолбэк на шаги подтверждения из KB) ---
+                            recommendations = data.get('recommendations') or data.get('confirm') or []
+                            if recommendations:
+                                st.markdown("**🩺 Рекомендации:**")
+                                if isinstance(recommendations, list):
+                                    for rec in recommendations:
+                                        st.write(f"• {rec}")
+                                else:
+                                    st.write(recommendations)
 
-                        # --- Вывод красных флагов ---
-                        red_flags = data.get('red_flags')
-                        if red_flags:
-                            st.markdown("**🚩 Красные флаги (тревожные симптомы):**")
-                            if isinstance(red_flags, list):
-                                for flag in red_flags:
-                                    st.write(f"• {flag}")
-                            else:
-                                st.write(red_flags)
+                            # --- Вывод красных флагов ---
+                            red_flags = data.get('red_flags')
+                            if red_flags:
+                                st.markdown("**🚩 Красные флаги (тревожные симптомы):**")
+                                if isinstance(red_flags, list):
+                                    for flag in red_flags:
+                                        st.write(f"• {flag}")
+                                else:
+                                    st.write(red_flags)
 
-                        # --- Возможные альтернативные диагнозы (топ-3 по сходству) ---
-                        try:
-                            sims_np = np.asarray(sims)
-                            order = np.argsort(sims_np)[::-1]
-                            top1 = max(float(sims_np[k]) for k in order)
-                            alts = []
-                            if top1 < 0.85:
-                                alts = [(CLASS_NAMES[k], float(sims_np[k])) for k in order
-                                         if CLASS_NAMES[k] != found_class_id and float(sims_np[k]) >= 0.65][:3]
-                            if alts:
-                                st.markdown("**🔍 Возможные альтернативные диагнозы:**")
-                                for alt_name, alt_score in alts:
-                                    st.write(f"• {alt_name} — сходство {alt_score:.2f}")
-                        except Exception:
-                            pass
+                            # --- Возможные альтернативные диагнозы (топ-3 по сходству) ---
+                            try:
+                                sims_np = np.asarray(sims)
+                                order = np.argsort(sims_np)[::-1]
+                                top1 = max(float(sims_np[k]) for k in order)
+                                alts = []
+                                if top1 < 0.85:
+                                    alts = [(CLASS_NAMES[k], float(sims_np[k])) for k in order
+                                             if CLASS_NAMES[k] != found_class_id and float(sims_np[k]) >= 0.65][:3]
+                                if alts:
+                                    st.markdown("**🔍 Возможные альтернативные диагнозы:**")
+                                    for alt_name, alt_score in alts:
+                                        st.write(f"• {alt_name} — сходство {alt_score:.2f}")
+                            except Exception:
+                                pass
 
-                        # --- Уровень срочности (триаж из KB) ---
-                        urgency = data.get('urgency')
-                        if is_urgent or urgency in ('emergency', 'call_ambulance'):
-                            st.warning("⚠️ Данное состояние может требовать срочной медицинской помощи. Обратитесь к врачу немедленно или вызовите скорую.")
-                        elif urgency == 'doctor_visit' and not _redflag_missing:
-                            st.info("ℹ️ Рекомендуется плановая консультация врача для подтверждения диагноза.")
+                            # --- Уровень срочности (триаж из KB) ---
+                            urgency = data.get('urgency')
+                            if is_urgent or urgency in ('emergency', 'call_ambulance'):
+                                st.warning("⚠️ Данное состояние может требовать срочной медицинской помощи. Обратитесь к врачу немедленно или вызовите скорую.")
+                            elif urgency == 'doctor_visit' and not _redflag_missing:
+                                st.info("ℹ️ Рекомендуется плановая консультация врача для подтверждения диагноза.")
 
-                        # --- Почему такой вывод (объяснимость, волна 10) ---
-                        with st.expander("🧭 Почему такой вывод"):
-                            st.markdown(f"- Запрос распознан как **{found_class_id}**, сходство **{best_score:.2f}**; порог: score ≥ {pl.MIN_SCORE}, отрыв от второго ≥ {pl.MIN_MARGIN}")
-                            _pairs = [(c, float(sims[CLASS_NAMES.index(c)])) for c in top5]
-                            st.markdown("- Топ-5 кандидатов: " + "; ".join(f"{c} ({s:.2f})" for c, s in _pairs))
-                            if _override:
-                                st.markdown(f"- Сработало правило красных флагов: гипотеза скорректирована на **{_override}**")
-                            if _redflag_missing:
-                                st.markdown(f"- Сработал краснофлаг-предупреждение: {_redflag_missing}")
-                            if is_gibberish_query(user_input):
-                                st.markdown("- Сработал гейт тарабарщины: уверенность обнулена")
+                            # --- Почему такой вывод (объяснимость, волна 10) ---
+                            with st.expander("🧭 Почему такой вывод"):
+                                st.markdown(f"- Запрос распознан как **{found_class_id}**, сходство **{best_score:.2f}**; порог: score ≥ {pl.MIN_SCORE}, отрыв от второго ≥ {pl.MIN_MARGIN}")
+                                _pairs = [(c, float(sims[CLASS_NAMES.index(c)])) for c in top5]
+                                st.markdown("- Топ-5 кандидатов: " + "; ".join(f"{c} ({s:.2f})" for c, s in _pairs))
+                                if _override:
+                                    st.markdown(f"- Сработало правило красных флагов: гипотеза скорректирована на **{_override}**")
+                                if _redflag_missing:
+                                    st.markdown(f"- Сработал краснофлаг-предупреждение: {_redflag_missing}")
+                                if is_gibberish_query(user_input):
+                                    st.markdown("- Сработал гейт тарабарщины: уверенность обнулена")
                         
-                        # --- Что говорят источники (RAG, волна 10) ---
-                        _src_hits = _rag_hits(user_input, found_class_id)
-                        if _src_hits:
-                            st.markdown("**📚 Что говорят источники:**")
-                            for _sn, _sc in _src_hits:
-                                _ru = _rag_kb[_sn]["url"]
-                                _rd = _rag_kb[_sn]["desc"][:180]
-                                st.markdown(f"- [{_sn}]({_ru}) — {_rd}")
-                            st.caption("Ссылки ведут на клинические рекомендации и справочники; окончательную оценку делает врач.")
+                            # --- Что говорят источники (RAG, волна 10) ---
+                            _src_hits = _rag_hits(user_input, found_class_id)
+                            if _src_hits:
+                                st.markdown("**📚 Что говорят источники:**")
+                                for _sn, _sc in _src_hits:
+                                    _ru = _rag_kb[_sn]["url"]
+                                    _rd = _rag_kb[_sn]["desc"][:180]
+                                    st.markdown(f"- [{_sn}]({_ru}) — {_rd}")
+                                st.caption("Ссылки ведут на клинические рекомендации и справочники; окончательную оценку делает врач.")
                         
-                        try:
-                            _dx_top5 = [(t[0], float(t[1])) for t in _top] + \
-                                [(c, float(sims[CLASS_NAMES.index(c)])) for c in top5 if c not in [t[0] for t in _top]]
-                            _dx_top5 = _dx_top5[:5]
-                        except Exception:
-                            _dx_top5 = list(top5)
-                        st.session_state["last_dx"] = {"text": user_input, "dx": found_class_id, "score": round(float(best_score), 2), "top5": _dx_top5}
-                        from safety import assess as _assess
-                        def _fmt5(t):
-                            _o = []
-                            for _x in list(t)[:3]:
-                                _o.append(f'{_x[0]} ({float(_x[1]):.2f})' if isinstance(_x, (list, tuple)) and len(_x) >= 2 else str(_x))
-                            return ', '.join(_o)
-                        _fl = _assess(user_input)
-                        st.session_state['last_case'] = {
-                            'text': user_input,
-                            'top': _fmt5(_dx_top5),
-                            'urgency': ('СРОЧНО: ' + '; '.join(f.get('message', f.get('title', 'красный флаг')) for f in _fl)) if _fl else 'без красных флагов',
-                        }
+                            try:
+                                _dx_top5 = [(t[0], float(t[1])) for t in _top] + \
+                                    [(c, float(sims[CLASS_NAMES.index(c)])) for c in top5 if c not in [t[0] for t in _top]]
+                                _dx_top5 = _dx_top5[:5]
+                            except Exception:
+                                _dx_top5 = list(top5)
+                            st.session_state["last_dx"] = {"text": user_input, "dx": found_class_id, "score": round(float(best_score), 2), "top5": _dx_top5}
+                            from safety import assess as _assess
+                            def _fmt5(t):
+                                _o = []
+                                for _x in list(t)[:3]:
+                                    _o.append(f'{_x[0]} ({float(_x[1]):.2f})' if isinstance(_x, (list, tuple)) and len(_x) >= 2 else str(_x))
+                                return ', '.join(_o)
+                            _fl = _assess(user_input)
+                            st.session_state['last_case'] = {
+                                'text': user_input,
+                                'top': _fmt5(_dx_top5),
+                                'urgency': ('СРОЧНО: ' + '; '.join(f.get('message', f.get('title', 'красный флаг')) for f in _fl)) if _fl else 'без красных флагов',
+                            }
                         
-                        st.markdown("---")
-                        st.caption(f"Уверенность модели: {best_score:.2f}")
+                            st.markdown("---")
+                            st.caption(f"Уверенность модели: {best_score:.2f}")
 
-                        # --- Обратная связь пользователя ---
-                        _fb_key = f"fb1_{abs(hash(found_class_id)) % 100000}"
-                        _fc1, _fc2 = st.columns(2)
-                        if _fc1.button("👍 Диагноз полезен", key=_fb_key + "_up"):
-                            _fb_record("жалобы", found_class_id, "👍")
-                            st.toast("Спасибо! Отзыв записан в аналитику.")
-                        if _fc2.button("👎 Диагноз не подошёл", key=_fb_key + "_down"):
-                            _fb_record("жалобы", found_class_id, "👎")
-                            st.toast("Записал — посмотрим в аналитику.")
-                    else:
-                        _sims_np = np.asarray(sims)
-                        _order = np.argsort(_sims_np)[::-1]
-                        _cands = [(CLASS_NAMES[k], float(_sims_np[k])) for k in _order[:3]]
-                        _lead, _lead_sc = (_cands[0] if _cands else ('', 0.0))
-                        if is_gibberish_query(user_input):
-                            _lead_sc = 0.0
-                            _cands = [(_lead, 0.0)] + _cands[1:]
-                        _gap = (_lead_sc - _cands[1][1]) if len(_cands) > 1 else 1.0
-                        if _lead_sc < 0.45:
-                            st.info("Ни один из знакомых мне диагнозов не набирает достаточного сходства. Это не значит, что жалобы незначительны — просто картина не похожа на то, что я знаю.")
-                            st.write("Попробуйте описать симптомы другими словами или ответьте на уточняющие вопросы ниже.")
-                        elif _gap >= 0.08:
-                            st.info(f"Больше всего похоже на **{_lead}** (сходство {_lead_sc:.2f}), но до уверенного вердикта чуть-чуть не хватило. Ответьте на уточняющие вопросы ниже — они заметно улучшат точность.")
+                            # --- Обратная связь пользователя ---
+                            _fb_key = f"fb1_{abs(hash(found_class_id)) % 100000}"
+                            _fc1, _fc2 = st.columns(2)
+                            if _fc1.button("👍 Диагноз полезен", key=_fb_key + "_up"):
+                                _fb_record("жалобы", found_class_id, "👍")
+                                st.toast("Спасибо! Отзыв записан в аналитику.")
+                            if _fc2.button("👎 Диагноз не подошёл", key=_fb_key + "_down"):
+                                _fb_record("жалобы", found_class_id, "👎")
+                                st.toast("Записал — посмотрим в аналитику.")
                         else:
-                            st.info(f"Лидирует **{_lead}** ({_lead_sc:.2f}), но {_cands[1][0]} отстаёт всего на {_gap:.2f} — различить их нечем. Ответьте на уточняющие вопросы ниже: они разводят эти варианты.")
-                        if _cands and _cands[0][1] > 0.40:
-                            st.markdown("**🧭 Возможные направления (не диагноз):**")
-                            for _cn, _cs in _cands:
-                                st.write(f"• {_cn} — сходство {_cs:.2f}")
-                        st.warning("⚠️ Если состояние тяжёлое или быстро ухудшается — не ждите точной классификации: обратитесь к врачу или вызовите скорую (103/112).")
-                        st.session_state["adaptive_ctx"] = (user_input, [c for c, s in _cands])
-                        st.session_state["adaptive_tours"] = 0
-                        st.session_state["last_case"] = {
-                            'text': user_input,
-                            'top': ', '.join(n for n, s in _cands),
-                            'urgency': ('СРОЧНО: признаки острого состояния — скорая'
-                                        if p["danger"] else
-                                        'неопределённо: классификатор не уверился'),
-                        }
-                        log_unknown_query(user_input)
+                            _sims_np = np.asarray(sims)
+                            _order = np.argsort(_sims_np)[::-1]
+                            _cands = [(CLASS_NAMES[k], float(_sims_np[k])) for k in _order[:3]]
+                            _lead, _lead_sc = (_cands[0] if _cands else ('', 0.0))
+                            if is_gibberish_query(user_input):
+                                _lead_sc = 0.0
+                                _cands = [(_lead, 0.0)] + _cands[1:]
+                            _gap = (_lead_sc - _cands[1][1]) if len(_cands) > 1 else 1.0
+                            if _lead_sc < 0.45:
+                                st.info("Ни один из знакомых мне диагнозов не набирает достаточного сходства. Это не значит, что жалобы незначительны — просто картина не похожа на то, что я знаю.")
+                                st.write("Попробуйте описать симптомы другими словами или ответьте на уточняющие вопросы ниже.")
+                            elif _gap >= 0.08:
+                                st.info(f"Больше всего похоже на **{_lead}** (сходство {_lead_sc:.2f}), но до уверенного вердикта чуть-чуть не хватило. Ответьте на уточняющие вопросы ниже — они заметно улучшат точность.")
+                            else:
+                                st.info(f"Лидирует **{_lead}** ({_lead_sc:.2f}), но {_cands[1][0]} отстаёт всего на {_gap:.2f} — различить их нечем. Ответьте на уточняющие вопросы ниже: они разводят эти варианты.")
+                            if _cands and _cands[0][1] > 0.40:
+                                st.markdown("**🧭 Возможные направления (не диагноз):**")
+                                for _cn, _cs in _cands:
+                                    st.write(f"• {_cn} — сходство {_cs:.2f}")
+                            st.warning("⚠️ Если состояние тяжёлое или быстро ухудшается — не ждите точной классификации: обратитесь к врачу или вызовите скорую (103/112).")
+                            st.session_state["adaptive_ctx"] = (user_input, [c for c, s in _cands])
+                            st.session_state["adaptive_tours"] = 0
+                            st.session_state["last_case"] = {
+                                'text': user_input,
+                                'top': ', '.join(n for n, s in _cands),
+                                'urgency': ('СРОЧНО: признаки острого состояния — скорая'
+                                            if p["danger"] else
+                                            'неопределённо: классификатор не уверился'),
+                            }
+                            log_unknown_query(user_input)
 
-                except Exception as e:
-                    st.error(f"Произошла ошибка во время анализа: {e!s}")
+                    except Exception as e:
+                        st.error(f"Произошла ошибка во время анализа: {e!s}")
 
     # --- Ada-слой: уточняющие вопросы (переживают rerun формы) ---
     _q, _tops = st.session_state.get("adaptive_ctx", (None, None))
