@@ -45,7 +45,7 @@ def load_xray_flags():
     except Exception:
         return DEFAULT_FLAGS
 
-@st.cache_resource
+@st.cache_resource(ttl=1800)
 def _load_model():
     return xrv.models.DenseNet(weights='densenet121-res224-chex')
 
@@ -108,7 +108,7 @@ def _hook(m, i, o):
     o.retain_grad()
     _FEATS['a'] = o
 
-@st.cache_resource
+@st.cache_resource(ttl=1800)
 def _model_with_hook():
     model = _load_model()
     if not getattr(model, '_cam_hooked', False):
