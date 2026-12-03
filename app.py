@@ -1235,6 +1235,12 @@ def _scan_hr(t):
 
 with tab3:
     st.markdown("### 🦴 Расшифровка заключения рентгена")
+    with st.expander("🩻 Предварительные признаки по снимку (экспериментально)"):
+        xray_file = st.file_uploader("Загрузите файл снимка рентгена (JPG, PNG)",
+                                     type=["jpg", "jpeg", "png"], key="xray_img")
+        if xray_file is not None:
+            from xray_analysis import analyze_xray
+            analyze_xray(xray_file)
     st.caption("Вставьте текст заключения рентгенолога — поясню каждое понятие простыми словами. Сам снимок модель не читает: интерпретирует только врач.")
     xtxt = st.text_area("Заключение рентгена", height=140, key="xray_in")
     if st.button("Расшифровать", key="xray_btn"):
