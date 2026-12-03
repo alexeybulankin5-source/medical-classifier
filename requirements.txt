@@ -13,3 +13,5 @@ reportlab
 torchxrayvision
 pydicom
 opencv-python-headless
+pillow
+matplotlib
