@@ -1,3 +1,4 @@
+import io
 import numpy as np
 import yaml
 import torch
@@ -131,8 +132,11 @@ def show_gradcam(pil_gray, top_name):
     idx = model.pathologies.index(top_name)
     model.zero_grad()
     out[0, idx].backward()
-    A = _FEATS['a'][0].detach()          # (C, h, w)
-    weights = A.grad.mean(dim=(1, 2))    # (C,)
+    A_full = _FEATS['a']                 # (1, C, h, w), retain_grad вызван в хуке
+    if A_full.grad is None:
+        raise RuntimeError('градиент признаков не заполнился — Grad-CAM не сработал')
+    weights = A_full.grad[0].mean(dim=(1, 2))    # (C,)
+    A = A_full[0].detach()               # (C, h, w) без графа — дальше только визуализация
     cam = torch.relu((weights[:, None, None] * A).sum(0)).numpy()
     cam = (cam - cam.min()) / max(cam.max() - cam.min(), 1e-6)
     cam = np.array(_Image.fromarray((cam * 255).astype('uint8')).resize((224, 224))) / 255.0
