@@ -1,0 +1,58 @@
+import streamlit as st
+import numpy as np
+
+WINDOWS = {
+    "лёгочные окна": (-600, 1500),      # центр HU, ширина HU
+    "окна средостения": (40, 400),
+    "костные окна": (300, 1500),
+}
+
+def _mask(name):
+    s = (name or '').strip()
+    return (s[0] + '…' if s else '—')
+
+def _age(birth, study_date):
+    try:
+        b = str(birth or ''); d = str(study_date or '')
+        if len(b) >= 4 and len(d) >= 4 and b[:4].isdigit():
+            return max(0, int(d[:4]) - int(b[:4]))
+    except Exception:
+        pass
+    return None
+
+def show_dicom(uploaded_file):
+    import pydicom
+    from pydicom.pixel_data_handlers.util import apply_voi_lut
+    ds = pydicom.dcmread(uploaded_file)
+    st.caption('DICOM читается локально, в памяти сессии. Персональные данные маскируются.')
+    cols = st.columns(4)
+    cols[0].metric('Модальность', str(getattr(ds, 'Modality', '—')))
+    age = _age(getattr(ds, 'PatientBirthDate', ''), getattr(ds, 'StudyDate', ''))
+    cols[1].metric('Возраст', (str(age) + ' лет') if age is not None else '—')
+    cols[2].metric('Пол', str(getattr(ds, 'PatientSex', '—')) or '—')
+    cols[3].metric('Имя пациента', _mask(getattr(ds, 'PatientName', '')))
+
+    arr = ds.pixel_array.astype(np.float32)
+    if arr.ndim == 3 and getattr(ds, 'NumberOfFrames', 1) > 1:
+        idx = st.slider('Срез', 0, arr.shape[0] - 1, arr.shape[0] // 2)
+        plane = arr[idx]
+        st.caption(f'Серия из {arr.shape[0]} срезов. Показан срез {idx + 1}.')
+    elif arr.ndim == 3:
+        plane = arr[0]
+        st.caption('Многоплоскостные данные: показан первый срез.')
+    else:
+        plane = arr
+
+    mode = str(getattr(ds, 'Modality', ''))
+    if mode == 'CT' and plane.min() < -100:   # реальные единицы Хаунсфилда
+        c, w = WINDOWS[st.select_slider('Окно', list(WINDOWS), 'лёгочные окна')]
+        lo, hi = c - w / 2, c + w / 2
+        plane = np.clip(plane, lo, hi)
+    else:                                     # МРТ и сканы без HU: растяжка контраста
+        lo, hi = np.percentile(plane, 1), np.percentile(plane, 99)
+        if hi > lo:
+            plane = np.clip(plane, lo, hi)
+    img = 255 * (plane - plane.min()) / max(plane.ptp(), 1e-6)
+    st.image(img.astype(np.uint8), use_container_width=True)
+    st.info('Просмотр срезов даёт ориентир, но не заменяет заключение рентгенолога. '
+            'Для интерпретации серии покажите её врачу.')

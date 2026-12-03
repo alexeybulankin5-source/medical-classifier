@@ -1241,6 +1241,12 @@ with tab3:
         if xray_file is not None:
             from xray_analysis import analyze_xray
             analyze_xray(xray_file)
+    with st.expander("🔬 DICOM (МРТ/МСКТ): просмотр срезов"):
+        dicom_file = st.file_uploader("Загрузите файл DICOM (файл исследования)",
+                                      type=["dcm"], key="dicom_file")
+        if dicom_file is not None:
+            from dicom_viewer import show_dicom
+            show_dicom(dicom_file)
     st.caption("Вставьте текст заключения рентгенолога — поясню каждое понятие простыми словами. Сам снимок модель не читает: интерпретирует только врач.")
     xtxt = st.text_area("Заключение рентгена", height=140, key="xray_in")
     if st.button("Расшифровать", key="xray_btn"):
