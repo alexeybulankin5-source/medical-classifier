@@ -58,6 +58,29 @@ def _sanity(img_u8):
         problems.append('почти однотонное — снимок, похоже, не читается')
     return problems
 
+def looks_like_chest_xray(pil_img):
+    """Грубая эвристика домена: модель видела только грудную клетку,
+    на любую другую картинку она уверенно ответит «про лёгкие»."""
+    rgb = np.array(pil_img.convert('RGB').resize((64, 64))).astype(np.float32)
+    if min(rgb.shape[:2]) < 8:
+        return False, 'слишком маленькое изображение'
+    sat = rgb.max(axis=-1) - rgb.min(axis=-1)
+    if float(sat.mean()) > 25.0:
+        return False, 'цветное изображение — похоже, это не рентген-снимок'
+    g = np.array(pil_img.convert('L').resize((128, 128))).astype(np.float32)
+    if float(g.std()) < 15.0:
+        return False, 'изображение почти однотонное'
+    norm = (g - g.min()) / max(float(g.max() - g.min()), 1e-6)
+    h, w = norm.shape
+    left = float(norm[:, :w // 3].mean())
+    center = float(norm[:, w // 3:2 * w // 3].mean())
+    right = float(norm[:, 2 * w // 3:].mean())
+    if not (left < center - 0.10 and right < center - 0.10):
+        return False, ('нет характерной структуры грудной клетки: '
+                       'тёмные лёгочные поля вокруг светлой срединной зоны')
+    return True, ''
+
+
 def analyze_xray(uploaded_file):
     model = _load_model()
     pil = Image.open(uploaded_file).convert('L')
@@ -68,6 +91,13 @@ def analyze_xray(uploaded_file):
                    + '. Загрузите полноразмерный контрастный снимок.')
         return
     img = xrv.datasets.normalize(img_u8.astype(np.float32), maxval=255)
+    # домен-фильтр: если картинка не похожа на грудную клетку — предупреждаем,
+    # но не блокируем: решение остаётся за пользователем
+    _ok, _why = looks_like_chest_xray(pil)
+    if not _ok:
+        st.warning('⚠️ Изображение не похоже на снимок грудной клетки: ' + _why + '. '
+                   'Модель обучена только на снимках грудной клетки, поэтому '
+                   'признаки ниже могут не иметь отношения к загруженной картинке.')
     with st.spinner('Разбираю снимок...'):
         x = torch.from_numpy(xrv.datasets.XRayResizer(224)(img)).unsqueeze(0)
         with torch.no_grad():
