@@ -121,8 +121,8 @@ def show_gradcam(pil_gray, top_name):
     img_u8 = np.array(pil_gray)
     img = xrv.datasets.normalize(img_u8.astype(np.float32), maxval=255)
     x = torch.from_numpy(xrv.datasets.XRayResizer(224)(img)).unsqueeze(0)
-    with torch.no_grad():
-        out = model(x)
+    # Grad-CAM строит граф и делает backward, поэтому без отключения градиентов
+    out = model(x)
     idx = model.pathologies.index(top_name)
     model.zero_grad()
     out[0, idx].backward()
