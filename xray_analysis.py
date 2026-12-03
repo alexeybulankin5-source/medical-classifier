@@ -83,6 +83,9 @@ def analyze_xray(uploaded_file):
     for name, score in confident:
         st.markdown(f'- {RU_NAMES.get(name, name)} — уверенность модели {score:.0%}')
 
+    if st.checkbox('Показать тепловую карту (Grad-CAM)', key='xray_gradcam'):
+        show_gradcam(pil, confident[0][0])
+
     for flag in load_xray_flags():
         cls = flag.get('class')
         if cls in pairs and pairs[cls] >= float(flag.get('threshold', 0.5)):
@@ -91,3 +94,53 @@ def analyze_xray(uploaded_file):
                 st.error('⚠️ ' + msg)
             else:
                 st.warning(msg)
+
+
+# --- Grad-CAM: где модель «смотрела» ---
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from PIL import Image as _Image
+
+_FEATS = {}
+
+def _hook(m, i, o):
+    o.retain_grad()
+    _FEATS['a'] = o
+
+@st.cache_resource
+def _model_with_hook():
+    model = _load_model()
+    if not getattr(model, '_cam_hooked', False):
+        model.features.register_forward_hook(_hook)
+        model._cam_hooked = True
+    return model
+
+def show_gradcam(pil_gray, top_name):
+    model = _model_with_hook()
+    img_u8 = np.array(pil_gray)
+    img = xrv.datasets.normalize(img_u8.astype(np.float32), maxval=255)
+    x = torch.from_numpy(xrv.datasets.XRayResizer(224)(img)).unsqueeze(0)
+    with torch.no_grad():
+        out = model(x)
+    idx = model.pathologies.index(top_name)
+    model.zero_grad()
+    out[0, idx].backward()
+    A = _FEATS['a'][0].detach()          # (C, h, w)
+    weights = A.grad.mean(dim=(1, 2))    # (C,)
+    cam = torch.relu((weights[:, None, None] * A).sum(0)).numpy()
+    cam = (cam - cam.min()) / max(cam.max() - cam.min(), 1e-6)
+    cam = np.array(_Image.fromarray((cam * 255).astype('uint8')).resize((224, 224))) / 255.0
+    small = np.array(_Image.fromarray(img_u8).resize((224, 224)))
+    fig, ax = plt.subplots(figsize=(6, 6))
+    ax.imshow(small, cmap='gray')
+    ax.imshow(cam, cmap='jet', alpha=0.4)
+    ax.set_title(f'Grad-CAM: зоны, повлиявшие на оценку «{top_name}»', fontsize=10)
+    ax.axis('off')
+    buf = io.BytesIO()
+    fig.savefig(buf, format='png', bbox_inches='tight', dpi=110)
+    plt.close(fig)
+    buf.seek(0)
+    st.image(buf, caption='Подсветка показывает, какие зоны снимка сильнее всего '
+                          'повлияли на оценку модели. Это не медицинская разметка '
+                          'и не область поражения.')
