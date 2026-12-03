@@ -58,10 +58,87 @@ def _sanity(img_u8):
         problems.append('почти однотонное — снимок, похоже, не читается')
     return problems
 
+def _blob_fields(g):
+    """Два симметричных крупных раздельных поля по бокам (любой полярности)."""
+    from scipy import ndimage
+    g = ndimage.median_filter(g, size=7)
+    dark = g < g.mean()
+    lbl, n = ndimage.label(dark)
+    left = right = False
+    if n:
+        h, w = dark.shape
+        sizes = ndimage.sum(dark, lbl, range(1, n + 1))
+        for k in np.argsort(sizes)[::-1][:10]:
+            comp = lbl == k + 1
+            area = float(comp.mean())
+            if not 0.08 <= area <= 0.40:
+                continue
+            ys, xs = np.where(comp)
+            cx = float(xs.mean()) / w
+            tall = float(ys.max() - ys.min() + 1) / h
+            if 0.18 <= cx <= 0.44 and tall >= 0.40:
+                left = True
+            elif 0.56 <= cx <= 0.82 and tall >= 0.40:
+                right = True
+    return left and right
+
+
+def _profile_chest(g):
+    """Цифровые снимки: лёгкие сливаются с чёрным фоном. Признак — узкая
+    контрастная полоса в центре и живая текстура боковых полей."""
+    from scipy import ndimage
+    g_med = ndimage.median_filter(g, size=5)
+    n_med = (g_med - g_med.min()) / max(float(g_med.max() - g_med.min()), 1e-6)
+    n_raw = (g - g.min()) / max(float(g.max() - g.min()), 1e-6)
+    prof = ndimage.uniform_filter1d(n_med.mean(axis=0), size=9)
+    w = len(prof)
+    side_level = float(np.mean([prof[int(0.05 * w):int(0.12 * w)],
+                                prof[int(0.88 * w):int(0.95 * w)]]))
+    mid_lo, mid_hi = w // 4, 3 * w // 4
+    seg = prof[mid_lo:mid_hi]
+    for i_off, is_max in ((int(np.argmax(seg)), True), (int(np.argmin(seg)), False)):
+        i_star = i_off + mid_lo
+        if not (0.30 * w <= i_star <= 0.70 * w):
+            continue
+        extreme = float(prof[i_star])
+        if abs(extreme - side_level) < 0.15:
+            continue
+        half = (extreme + side_level) / 2.0
+        band = (prof >= half) if is_max else (prof <= half)
+        lo = i_star
+        while lo > 0 and band[lo - 1]:
+            lo -= 1
+        hi = i_star
+        while hi < w - 1 and band[hi + 1]:
+            hi += 1
+        if (hi - lo + 1) / w > 0.38:
+            continue
+        col_out = np.ones(w, dtype=bool)
+        col_out[max(lo - 3, 0):min(hi + 4, w)] = False
+        field2d = (n_med <= half) if is_max else (n_med >= half)
+        field2d &= col_out[None, :]
+        if field2d.sum() < 300:
+            continue
+        grad = np.abs(np.diff(n_raw, axis=1))
+        tex = float(np.percentile(grad[field2d[:, :-1]], 75))
+        if tex < 0.025:
+            continue
+        return True
+    return False
+
+
+def _detect_inverted(pil_img):
+    """Негатив: лёгочные поля светлее срединной зоны."""
+    g = np.array(pil_img.convert('L').resize((128, 128))).astype(np.float32)
+    h, w = g.shape
+    lateral = float(np.concatenate([g[:, :w // 4].ravel(),
+                                    g[:, 3 * w // 4:].ravel()]).mean())
+    central = float(g[:, w // 3:2 * w // 3].ravel().mean())
+    return lateral > central + 15.0
+
+
 def looks_like_chest_xray(pil_img):
-    """Приложение принимает только снимки грудной клетки.
-    Грубая проверка: не цветное, контрастное, два симметричных тёмных поля.
-    Плюс запасная ветка для снимков на светлом фоне (фото плёнки)."""
+    """Приложение принимает только снимки грудной клетки — любой полярности."""
     rgb = np.array(pil_img.convert('RGB').resize((64, 64))).astype(np.float32)
     if min(rgb.shape[:2]) < 8:
         return False, 'слишком маленькое изображение'
@@ -71,37 +148,9 @@ def looks_like_chest_xray(pil_img):
     g = np.array(pil_img.convert('L').resize((128, 128))).astype(np.float32)
     if float(g.std()) < 15.0:
         return False, 'изображение почти однотонное'
-    from scipy import ndimage
-    dark = g < g.mean()
-    lbl, n = ndimage.label(dark)
-    left = right = False
-    if n:
-        h, w = dark.shape
-        sizes = ndimage.sum(dark, lbl, range(1, n + 1))
-        for k in np.argsort(sizes)[::-1][:8]:
-            comp = lbl == k + 1
-            area = float(comp.mean())
-            if not 0.04 <= area <= 0.45:
-                continue
-            ys, xs = np.where(comp)
-            cx = float(xs.mean()) / w
-            tall = float(ys.max() - ys.min() + 1) / h >= 0.35
-            if cx < 0.45 and tall:
-                left = True
-            elif cx > 0.55 and tall:
-                right = True
-    if left and right:
+    if _blob_fields(g) or _blob_fields(255.0 - g) or _profile_chest(g) or _profile_chest(255.0 - g):
         return True, ''
-    border = np.concatenate([g[:7].ravel(), g[-7:].ravel(),
-                             g[:, :7].ravel(), g[:, -7:].ravel()])
-    if border.mean() / 255.0 >= 0.5:
-        norm = (g - g.min()) / max(float(g.max() - g.min()), 1e-6)
-        lm = float(norm[:, :w // 3].mean())
-        cm = float(norm[:, w // 3:2 * w // 3].mean())
-        rm = float(norm[:, 2 * w // 3:].mean())
-        if lm < cm - 0.10 and rm < cm - 0.10:
-            return True, ''
-    return False, 'нет двух симметричных тёмных полей, характерных для грудной клетки'
+    return False, 'нет признаков снимка грудной клетки'
 
 
 def analyze_xray(uploaded_file):
@@ -113,6 +162,11 @@ def analyze_xray(uploaded_file):
         st.warning('Снимок выглядит непригодным для разбора: ' + '; '.join(problems)
                    + '. Загрузите полноразмерный контрастный снимок.')
         return
+    # негатив приводим к стандартной полярности: модель учили на прямых снимках
+    if _detect_inverted(pil):
+        img_u8 = 255 - img_u8
+        st.caption('Снимок выглядит инвертированным (негатив): полярность приведена '
+                   'к стандартной автоматически, оценки модели рассчитаны по ней.')
     img = xrv.datasets.normalize(img_u8.astype(np.float32), maxval=255)
     # домен-фильтр: принимаем только снимки грудной клетки
     _ok, _why = looks_like_chest_xray(pil)
