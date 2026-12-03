@@ -8,7 +8,7 @@ WINDOWS = {
 }
 
 def _mask(name):
-    s = (name or '').strip()
+    s = str(name or '').strip()
     return (s[0] + '…' if s else '—')
 
 def _age(birth, study_date):
