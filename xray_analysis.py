@@ -1,4 +1,5 @@
 import numpy as np
+import yaml
 import torch
 import streamlit as st
 import torchxrayvision as xrv
@@ -22,8 +23,27 @@ RU_NAMES = {
     "Fibrosis": "фиброз",
     "Emphysema": "эмфизема",
     "Pleural Effusion": "плевральный выпот",
-    "Lung Lesion": "объёмное образование лёгких",
 }
+
+DEFAULT_FLAGS = [
+    {"id": "pneumothorax", "class": "Pneumothorax", "threshold": 0.5, "level": "urgent",
+     "message": "признаки, похожие на пневмоторакс; при выраженной одышке или боли в груди — "
+                "неотложная помощь: 103 или 112"},
+    {"id": "edema", "class": "Edema", "threshold": 0.6, "level": "soon",
+     "message": "возможен отёк лёгких — покажите снимок врачу, не откладывая"},
+    {"id": "effusion", "class": "Effusion", "threshold": 0.6, "level": "soon",
+     "message": "возможен плевральный выпот — покажите снимок врачу"},
+]
+
+@st.cache_data
+def load_xray_flags():
+    try:
+        with open('red_flags.yaml', encoding='utf-8') as f:
+            data = yaml.safe_load(f)
+        flags = data.get('xray_flags') or []
+        return flags if flags else DEFAULT_FLAGS
+    except Exception:
+        return DEFAULT_FLAGS
 
 @st.cache_resource
 def _load_model():
@@ -51,8 +71,8 @@ def analyze_xray(uploaded_file):
         x = torch.from_numpy(xrv.datasets.XRayResizer(224)(img)).unsqueeze(0)
         with torch.no_grad():
             out = model(x)[0].detach().numpy()
-    pairs = sorted(zip(model.pathologies, out), key=lambda p: -p[1])
-    confident = [(n, s) for n, s in pairs if s >= 0.5][:5]
+    pairs = dict(zip(model.pathologies, out))
+    confident = sorted(((n, s) for n, s in pairs.items() if s >= 0.5), key=lambda p: -p[1])[:5]
     st.caption('Автоматический разбор даёт предварительные признаки и не заменяет '
                'заключение врача-рентгенолога. Оценка уверенности — не точность.')
     if not confident:
@@ -62,12 +82,12 @@ def analyze_xray(uploaded_file):
     st.markdown('**Предварительные признаки:**')
     for name, score in confident:
         st.markdown(f'- {RU_NAMES.get(name, name)} — уверенность модели {score:.0%}')
-    if any(n == 'Pneumothorax' and s >= 0.5 for n, s in confident):
-        st.error('⚠️ Модель видит признаки, похожие на пневмоторакс. Если есть выраженная '
-                 'одышка или боль в груди — немедленно обратитесь за неотложной помощью: '
-                 '103 или 112.')
-    warn = [RU_NAMES.get(n, n) for n, s in confident
-            if n in ('Edema', 'Effusion') and s >= 0.6]
-    if warn:
-        st.warning('Желательно не откладывать визит к врачу: '
-                   + ', '.join(warn) + '.')
+
+    for flag in load_xray_flags():
+        cls = flag.get('class')
+        if cls in pairs and pairs[cls] >= float(flag.get('threshold', 0.5)):
+            msg = flag.get('message', 'покажите снимок врачу')
+            if flag.get('level') == 'urgent':
+                st.error('⚠️ ' + msg)
+            else:
+                st.warning(msg)

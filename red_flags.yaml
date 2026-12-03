@@ -339,3 +339,20 @@ flags:
     - холодный пот
     - липкий пот
   message: боль в груди с отдачей в руку/холодным потом — возможен инфаркт, скорая (103/112)
+
+xray_flags:
+- id: pneumothorax
+  class: Pneumothorax
+  threshold: 0.5
+  level: urgent
+  message: "признаки, похожие на пневмоторакс; при выраженной одышке или боли в груди — неотложная помощь: 103 или 112"
+- id: edema
+  class: Edema
+  threshold: 0.6
+  level: soon
+  message: "возможен отёк лёгких — покажите снимок врачу, не откладывая"
+- id: effusion
+  class: Effusion
+  threshold: 0.6
+  level: soon
+  message: "возможен плевральный выпот — покажите снимок врачу"
