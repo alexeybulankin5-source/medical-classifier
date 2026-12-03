@@ -113,13 +113,12 @@ def _hook(m, i, o):
         pass  # градиентов нет — для инференса это норма
     _FEATS['a'] = o
 
-@st.cache_resource(ttl=1800)
 def _model_with_hook():
+    # хук ставится заново при каждом вызове — привязан к текущей версии модуля,
+    # старые хуки снимаются, чужой словарь _FEATS больше не помеха
     model = _load_model()
-    if not getattr(model, '_cam_hooked', False):
-        model.features._forward_hooks.clear()  # снимаем хуки прошлых версий кода
-        model.features.register_forward_hook(_hook)
-        model._cam_hooked = True
+    model.features._forward_hooks.clear()
+    model.features.register_forward_hook(_hook)
     return model
 
 def show_gradcam(pil_gray, top_name):
