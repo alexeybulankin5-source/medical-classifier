@@ -52,7 +52,7 @@ def show_dicom(uploaded_file):
         lo, hi = np.percentile(plane, 1), np.percentile(plane, 99)
         if hi > lo:
             plane = np.clip(plane, lo, hi)
-    img = 255 * (plane - plane.min()) / max(plane.ptp(), 1e-6)
+    img = 255 * (plane - plane.min()) / max(np.ptp(plane), 1e-6)
     st.image(img.astype(np.uint8), use_container_width=True)
     st.info('Просмотр срезов даёт ориентир, но не заменяет заключение рентгенолога. '
             'Для интерпретации серии покажите её врачу.')
