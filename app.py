@@ -59,6 +59,10 @@ EMB_PATH = os.path.join(PROJECT_PATH, 'class_embeddings.npz')
 
 # --- ЗАГРУЗКА РЕСУРСОВ ---
 @st.cache_resource
+def _get_encoder():
+    return SentenceTransformer("intfloat/multilingual-e5-small")
+
+@st.cache_resource
 def load_resources(_kb_md5=''):
     global kb, encoder, CLASS_NAMES, CLASS_EMBEDDINGS
     
@@ -77,7 +81,7 @@ def load_resources(_kb_md5=''):
             st.stop()
             
         # Инициализация энкодера
-        encoder = SentenceTransformer('intfloat/multilingual-e5-small')
+        encoder = _get_encoder()
         
     except Exception as e:
         st.error(f"Ошибка: {e!s}")
@@ -329,7 +333,7 @@ except Exception:
 @st.cache_resource
 def _load_rag_e5():
     from sentence_transformers import SentenceTransformer
-    return SentenceTransformer("intfloat/multilingual-e5-small")
+    return _get_encoder()
 
 def _rag_hits(text, dx=None, k=2):
     """Подбор источников по диагнозу и жалобам: детерминированные правила, а не косинус.
@@ -898,7 +902,7 @@ def _fb_record(source, item, verdict):
 @st.cache_resource
 def _load_lab_e5():
     from sentence_transformers import SentenceTransformer
-    return SentenceTransformer("intfloat/multilingual-e5-small")
+    return _get_encoder()
 
 import json as _lj, re as _lre, numpy as _lnp
 try:
