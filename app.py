@@ -513,7 +513,7 @@ def render_findings_ref(items, prefix):
     st.markdown("### 🧠 Что это значит")
     st.write(it["means"])
     if it["related"]:
-        st.markdown("### 🔗 Связанные диагнозы из базы")
+        st.markdown("### 🔗 Связанные понятия из базы")
         for rel in it["related"]:
             info = _KB.get(rel) if isinstance(_KB, dict) else None
             if not info:
@@ -687,7 +687,7 @@ with tab1:
                             is_urgent = data.get('urgent', False)
                             diagnosis_text = data.get('desc', 'Описание диагноза не найдено в базе знаний.')
                         
-                            st.subheader(f"Возможный диагноз: {found_class_id}")
+                            st.subheader(f"Возможное направление: {found_class_id}")
                             try:
                                 _sims_np2 = np.asarray(sims)
                                 _order2 = np.argsort(_sims_np2)[::-1]
@@ -767,7 +767,7 @@ with tab1:
                                     alts = [(CLASS_NAMES[k], float(sims_np[k])) for k in order
                                              if CLASS_NAMES[k] != found_class_id and float(sims_np[k]) >= 0.65][:3]
                                 if alts:
-                                    st.markdown("**🔍 Возможные альтернативные диагнозы:**")
+                                    st.markdown("**🔍 Альтернативные направления (не диагноз):**")
                                     for alt_name, alt_score in alts:
                                         st.write(f"• {alt_name} — сходство {alt_score:.2f}")
                             except Exception:
