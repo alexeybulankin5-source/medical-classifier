@@ -284,3 +284,25 @@ def show_gradcam(pil_gray, top_name):
     st.image(buf, caption='Подсветка показывает, какие зоны снимка сильнее всего '
                           'повлияли на оценку модели. Это не медицинская разметка '
                           'и не область поражения.')
+
+def _interpret_slice(img2d):
+    """Предположительная оценка одного среза моделью CheXpert.
+    Модель обучена на рентгеновских снимках: на КТ-срезах грудной клетки
+    оценка приблизительная, на МРТ и вне грудной клетки — недостоверна.
+    Это подсказка, а не диагноз."""
+    import torch
+    a = np.asarray(img2d, dtype=np.float32)
+    if a.ndim == 3:
+        a = a[..., 0] if a.shape[-1] in (3, 4) else a.mean(axis=-1)
+    lo, hi = np.percentile(a, [2, 98])
+    if hi - lo < 1e-6:
+        a = np.zeros_like(a)
+    else:
+        a = np.clip((a - lo) / (hi - lo), 0.0, 1.0) * 255.0
+    img = xrv.datasets.normalize(a, maxval=255)
+    x = torch.from_numpy(xrv.datasets.XRayResizer(224)(img)).unsqueeze(0)
+    model = _load_model()
+    with torch.no_grad():
+        out = model(x)[0].numpy()
+    return sorted(zip(model.pathologies, out), key=lambda p: -p[1])
+

@@ -54,5 +54,31 @@ def show_dicom(uploaded_file):
             plane = np.clip(plane, lo, hi)
     img = 255 * (plane - plane.min()) / max(np.ptp(plane), 1e-6)
     st.image(img.astype(np.uint8), use_container_width=True)
+    try:
+        from xray_analysis import _interpret_slice as _islice, RU_NAMES as _RU
+    except Exception:
+        _islice, _RU = None, {}
+    _show_ai = st.checkbox('Предположительная оценка моделью (экспериментально)', key='dicom_ai')
+    if _show_ai:
+        if _islice is None:
+            st.error('Модуль оценки недоступен')
+        else:
+            try:
+                _pairs = _islice(plane)
+                if sum(1 for _, s in _pairs[:5] if s >= 0.7) >= 4:
+                    st.warning('⚠️ Ровно-высокий профиль: модель неуверенно интерпретирует '
+                               'этот срез — оценкам доверять нельзя.')
+                elif not any(s >= 0.5 for _, s in _pairs[:5]):
+                    st.info('Уверенных признаков на этом срезе модель не нашла (порог 0,5). '
+                            'Это не гарантия отсутствия изменений — интерпретирует врач.')
+                else:
+                    st.markdown('**Предположительные признаки на этом срезе** '
+                                '(очень приблизительно — модель обучена на рентгеновских '
+                                'снимках, а не на КТ/МРТ; это не диагноз):')
+                    for name, score in _pairs[:5]:
+                        if score >= 0.5:
+                            st.markdown(f'- {_RU.get(name, name)} — уверенность модели {score:.0%}')
+            except Exception as _e:
+                st.info(f'Оценка среза недоступна: {_e}')
     st.info('Просмотр срезов даёт ориентир, но не заменяет заключение рентгенолога. '
             'Для интерпретации серии покажите её врачу.')
