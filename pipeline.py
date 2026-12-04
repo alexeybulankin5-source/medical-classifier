@@ -120,7 +120,9 @@ def score_parts(text, sims=None):
     return {"danger": danger, "confident": confident if confident is not None else True}
 
 def build():
-    if _CACHE:
+    # кэш готов только при наличии score-вектора;
+    # частичный кэш не считается годным
+    if _CACHE.get('all_cls'):
         return
     rows = list(csv.reader(open("dataset_full.csv", encoding="utf-8")))  # заголовка в файле нет — первая строка реальная
     texts = [r[0] for r in rows]; labels = [r[1] for r in rows]
