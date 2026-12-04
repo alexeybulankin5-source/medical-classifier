@@ -359,6 +359,11 @@ def _load_ensemble():
     # CheXpert, RSNA, NIH+CheXpert+PadChest (res224_all), PadChest
     if _ENSEMBLE["models"] is not None:
         return _ENSEMBLE
+    try:
+        import memory_guard
+        memory_guard.unload_router()
+    except Exception:
+        pass
     specs = [
         ('densenet121-res224-chex',),
         ('densenet121-res224-rsna',),

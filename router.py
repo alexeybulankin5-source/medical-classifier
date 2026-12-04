@@ -24,6 +24,11 @@ _STATE = {"model": None, "preprocess": None, "text": None, "name": None}
 def _get():
     if _STATE["model"] is not None:
         return _STATE
+    try:
+        import memory_guard
+        memory_guard.unload_ensemble()
+    except Exception:
+        pass
     import open_clip
     last = None
     for mid, pre in _CANDIDATES:
