@@ -43,6 +43,7 @@ def show_dicom(uploaded_file):
     else:
         plane = arr
 
+    plane_raw = plane.copy()  # сырые HU — для роутера и гейта по воздуху
     mode = str(getattr(ds, 'Modality', ''))
     if mode == 'CT' and plane.min() < -100:   # реальные единицы Хаунсфилда
         c, w = WINDOWS[st.select_slider('Окно', list(WINDOWS), 'лёгочные окна')]
@@ -67,7 +68,17 @@ def show_dicom(uploaded_file):
             st.info('Маршрутизатор недоступен — слепая оценка отключена (это не ошибка среза).')
         else:
             try:
-                _route = _route_cls(plane)
+                # детерминированный гейт: в срезе грудной клетки много воздуха (< -700 HU)
+                _air = float(np.mean(np.asarray(plane_raw) < -700)) if mode == 'CT' else None
+                # роутеру отдаём срез в естественном контрасте, без лёгочного окна
+                _route = _route_cls(plane_raw)
+                print('роутер(dicom):', _route.get('key'), round(_route.get('top') or 0, 3), flush=True)
+                st.caption('Маршрутизатор: ' + str(_route.get('label_ru', '—'))
+                           + ((' ({:.0%})'.format(_route.get('top'))) if _route.get('top') else ''))
+                if _route.get('key') == 'chest_ct' and _air is not None and _air < 0.05:
+                    _route = {'key': 'abdomen_ct',
+                              'label_ru': 'КТ брюшной полости (в срезе нет воздушной лёгочной ткани)',
+                              'top': _route.get('top')}
                 _pairs = _islice(plane) if _route.get('key') == 'chest_ct' else None
                 if _route.get('key') == 'router_unavailable':
                     st.info('Маршрутизатор загрузить не удалось — оценка отключена.')
