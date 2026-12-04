@@ -383,7 +383,7 @@ def _load_ensemble():
         pass
     specs = [
         ('densenet121-res224-chex',),
-        #('densenet121-res224-rsna',),
+        ('densenet121-res224-rsna',),
         #'densenet121-res224-all',),
         #'densenet121-res224-pc',),
     ]
