@@ -216,12 +216,16 @@ def analyze_xray(uploaded_file):
                  'Загруженное изображение не похоже на такой снимок (' + _why + '). '
                  'Загрузите, пожалуйста, рентген грудной клетки.')
         return
-    with st.spinner('Разбираю снимок...'):
+    with st.spinner('Разбираю снимок ансамблем моделей...'):
         x = torch.from_numpy(xrv.datasets.XRayResizer(224)(img)).unsqueeze(0)
-        with torch.no_grad():
-            out = model(x)[0].detach().numpy()
-    pairs = dict(zip(model.pathologies, out))
+        ens_names, out, ens_spread = ensemble_predict(x)
+    pairs = dict(zip(ens_names, out))
+    spreads = dict(zip(ens_names, ens_spread))
     confident = sorted(((n, s) for n, s in pairs.items() if s >= 0.5), key=lambda p: -p[1])[:5]
+    _dis = [n for n, s in confident if spreads.get(n, 0.0) >= 0.35]
+    if _dis:
+        st.caption('Модели ансамбля заметно расходятся по: ' + ', '.join(_dis) +
+                   '. Оценки по этим признакам менее устойчивы, интерпретирует врач.')
     st.caption('Автоматический разбор даёт предварительные признаки и не заменяет '
                'заключение врача-рентгенолога. Оценка уверенности — не точность.')
     if not confident:
@@ -336,3 +340,61 @@ def _interpret_slice(img2d):
         out = model(x)[0].numpy()
     return sorted(zip(model.pathologies, out), key=lambda p: -p[1])
 
+
+
+# --- Ансамбль: усреднение нескольких моделей вместо одной CheXpert ---
+_ENSEMBLE = {"models": None, "names": None}
+
+def _load_ensemble():
+    # ленивая загрузка одного раза за сессию; модели обучены на разных базах:
+    # CheXpert, RSNA, NIH+CheXpert+PadChest (res224_all), PadChest
+    if _ENSEMBLE["models"] is not None:
+        return _ENSEMBLE
+    specs = [
+        ('densenet121-res224-chex',),
+        ('densenet121-res224-rsna',),
+        ('densenet121-res224-all',),
+        ('densenet121-res224-pc',),
+    ]
+    models = []
+    for weights in specs:
+        weights = weights[0]
+        try:
+            m = xrv.models.DenseNet(weights=weights)
+            m.eval()
+            models.append(m)
+        except Exception as _e:
+            print(f'Модель ансамбля с весами {weights} недоступна: {_e}')
+            st.info(f'Модель ансамбля с весами {weights} недоступна: {_e}')
+    if not models:
+        raise RuntimeError('ни одна модель ансамбля не загрузилась')
+    # для каждой патологии считаем, сколько моделей её знают;
+    # усредняем по знающим (минимум 2), одиночные классы отбрасываем
+    counts = {}
+    for m in models:
+        for n in m.pathologies:
+            counts[n] = counts.get(n, 0) + 1
+    names = [n for n in models[0].pathologies if counts.get(n, 0) >= 2]
+    for m in models[1:]:
+        for n in m.pathologies:
+            if counts.get(n, 0) >= 2 and n not in names:
+                names.append(n)
+    _ENSEMBLE["models"] = models
+    _ENSEMBLE["names"] = names
+    print(f'ансамбль: {len(models)} моделей, {len(names)} общих патологий')
+    return _ENSEMBLE
+
+def ensemble_predict(x):
+    # x — подготовленный тензор; возврат: (names, средние оценки)
+    ens = _load_ensemble()
+    names = ens["names"]
+    with torch.no_grad():
+        raw = [m(x)[0].detach().numpy() for m in ens["models"]]
+    med = np.zeros(len(names), dtype=np.float32)
+    spread = np.zeros(len(names), dtype=np.float32)
+    for i, n in enumerate(names):
+        vals = [float(r[m.pathologies.index(n)])
+                for m, r in zip(ens["models"], raw) if n in m.pathologies]
+        med[i] = np.median(vals)
+        spread[i] = (max(vals) - min(vals)) if len(vals) > 1 else 0.0
+    return names, med, spread
