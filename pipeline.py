@@ -173,7 +173,9 @@ def warm():
     if os.path.exists(PKL):
         try:
             obj = pickle.load(open(PKL, "rb"))
-            if obj.get("md5") == md5:
+            print("pkl ключи:", sorted(obj), flush=True)
+            _need = ("all_cls", "models", "router")
+            if obj.get("md5") == md5 and all(k in obj for k in _need):
                 obj["sbert"] = None  # энкодер загрузится лениво при первом текстовом запросе
                 _CACHE.update(obj)
                 print("ансамбль загружен из ensemble.pkl (md5 совпал)")
