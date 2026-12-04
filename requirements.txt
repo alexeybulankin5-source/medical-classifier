@@ -15,3 +15,7 @@ pydicom
 opencv-python-headless
 pillow
 matplotlib
+open_clip_torch
+timm
+ftfy
+huggingface_hub
