@@ -167,7 +167,9 @@ def build():
         print("pkl не сохранён:", e)
 
 def warm():
-    if _CACHE:
+    # кэш готов только при наличии score-вектора;
+    # частичный кэш (после выгрузки ансамбля) не считается готовым
+    if _CACHE.get('all_cls'):
         return
     md5 = _ds_md5()
     if os.path.exists(PKL):
