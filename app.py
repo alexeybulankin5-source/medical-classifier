@@ -107,7 +107,7 @@ from pipeline import get_scores_for_names, warm
 import pipeline as pl
 
 kb, encoder, CLASS_NAMES, CLASS_EMBEDDINGS = load_resources(_kb_md5)
-warm()
+# warm() отложен: запустится лениво при первом текстовом запросе (см. score_vector)
 
 # --- ВЕРСИЯ ДАННЫХ (диагностика расхождений) ---
 import hashlib as _hl
