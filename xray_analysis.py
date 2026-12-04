@@ -376,15 +376,6 @@ def _load_ensemble():
         weights = weights[0]
         try:
             m = xrv.models.DenseNet(weights=weights)
-        m.eval()
-        try:  # fp16: ~вдвое меньше RAM; проверяем прогоном, иначе откат к fp32
-            m = m.half()
-            with torch.no_grad():
-                m(torch.zeros(1, 1, 224, 224, dtype=torch.float16))
-            print('модель ансамбля: fp16')
-        except Exception:
-            m = m.float()
-            print('модель ансамбля: fp32 (fp16 не прошёл)')
             m.eval()
             models.append(m)
         except Exception as _e:
