@@ -1,19 +1,52 @@
-
 import hashlib
 import numpy as np
 import torch
 
+# Классы роутера: несколько промптов на класс, векторы усредняются —
+# это стабилизирует zero-shot классификацию против одного размытого промпта.
 _LABELS = [
-    ("chest_xray",  "Рентген грудной клетки",       "a chest X-ray radiograph of an adult"),
-    ("other_xray",  "Рентген другой области",        "an X-ray radiograph of a body part other than the chest"),
-    ("chest_ct",    "КТ-срез грудной клетки",        "a computed tomography CT scan slice of the chest"),
-    ("other_ct",    "КТ-срез другой области",        "a computed tomography CT scan slice of another body region"),
-    ("brain_mri",   "МРТ головного мозга",           "a magnetic resonance imaging MRI scan of the brain"),
-    ("other_mri",   "МРТ другой области",            "a magnetic resonance imaging MRI scan of another body region"),
-    ("not_medical", "Не медицинское изображение",    "a photo or graphic not related to medical imaging"),
+    ("chest_xray", "Рентген грудной клетки", [
+        "a chest X-ray radiograph of an adult",
+        "a frontal chest radiograph showing lungs and ribs",
+    ]),
+    ("other_xray", "Рентген другой области", [
+        "an X-ray radiograph of a body part other than the chest",
+        "an x-ray image of a hand, foot, knee, spine or skull",
+    ]),
+    ("chest_ct", "КТ-срез грудной клетки", [
+        "an axial CT scan slice of the chest showing lungs",
+        "a computed tomography slice of the thorax in lung window",
+        "a CT image of the chest with lungs and heart",
+    ]),
+    ("abdomen_ct", "КТ-срез брюшной полости", [
+        "an axial CT scan slice of the abdomen showing liver and kidneys",
+        "a computed tomography slice of abdominal organs",
+        "a CT image of the abdomen with kidneys, liver, spleen or bowel",
+    ]),
+    ("other_ct", "КТ-срез другой области", [
+        "a computed tomography CT scan slice of another body region",
+        "a CT scan of the head, neck, spine or pelvis",
+    ]),
+    ("brain_mri", "МРТ головного мозга", [
+        "a magnetic resonance imaging MRI scan of the brain",
+        "an axial brain MRI slice of the head",
+    ]),
+    ("other_mri", "МРТ другой области", [
+        "a magnetic resonance imaging MRI scan of another body region",
+        "an MRI image of the spine, knee or other organs",
+    ]),
+    ("not_medical", "Не медицинское изображение", [
+        "a photo or graphic not related to medical imaging",
+        "a regular photograph of everyday objects",
+    ]),
 ]
-_PROMPTS = [p for _, _, p in _LABELS]
+_ALL_PROMPTS = [p for _, _, ps in _LABELS for p in ps]
 _RU = {k: ru for k, ru, _ in _LABELS}
+# диапазоны промптов каждого класса в общем списке
+_CLASS_SLOTS, _i = [], 0
+for _k, _ru, _ps in _LABELS:
+    _CLASS_SLOTS.append((_k, _i, _i + len(_ps)))
+    _i += len(_ps)
 _CANDIDATES = [
     ("hf-hub:microsoft/BiomedCLIP-PubMedBERT_256-vit_base_patch16_224", True),
     ("ViT-B-32", "laion2b_s34b_b79k"),
@@ -42,11 +75,17 @@ def _get():
                 tok = open_clip.get_tokenizer(mid)
             model.eval()
             with torch.no_grad():
-                text = tok(_PROMPTS)
+                text = tok(_ALL_PROMPTS)
                 tf = model.encode_text(text)
                 tf = tf / tf.norm(dim=-1, keepdim=True)
+                # средний вектор на класс (по его промптам), потом нормировка
+                means = []
+                for _k, _a, _b in _CLASS_SLOTS:
+                    m = tf[_a:_b].mean(dim=0)
+                    means.append(m / m.norm())
+                tf = torch.stack(means)
             _STATE.update(model=model, preprocess=preprocess, text=tf, name=mid)
-            print("роутер: загружен", mid)
+            print("роутер: загружен", mid, flush=True)
             return _STATE
         except Exception as e:
             last = e
