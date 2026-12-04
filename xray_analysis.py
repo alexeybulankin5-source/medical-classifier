@@ -359,6 +359,17 @@ def _load_ensemble():
     # CheXpert, RSNA, NIH+CheXpert+PadChest (res224_all), PadChest
     if _ENSEMBLE["models"] is not None:
         return _ENSEMBLE
+    def _ram():
+        out = {}
+        try:
+            for line in open('/proc/self/status'):
+                if line.startswith(('VmRSS:', 'VmHWM:')):
+                    k, v = line.split(':')
+                    out[k.strip()] = int(v.split()[0]) // 1024
+        except Exception:
+            pass
+        return out
+    print(f'RAM перед ансамблем: {_ram()}')
     try:
         import memory_guard
         memory_guard.unload_router()
@@ -367,7 +378,7 @@ def _load_ensemble():
         pass
     specs = [
         ('densenet121-res224-chex',),
-        ('densenet121-res224-rsna',),
+        #('densenet121-res224-rsna',),
         #'densenet121-res224-all',),
         #'densenet121-res224-pc',),
     ]
@@ -378,6 +389,7 @@ def _load_ensemble():
             m = xrv.models.DenseNet(weights=weights)
             m.eval()
             models.append(m)
+            print(f'RAM после {weights}: {_ram()}')
         except Exception as _e:
             print(f'Модель ансамбля с весами {weights} недоступна: {_e}')
             st.info(f'Модель ансамбля с весами {weights} недоступна: {_e}')
@@ -392,7 +404,7 @@ def _load_ensemble():
     def _clean(ns, seen):
         for n in ns:
             n = (n or '').strip()
-            if n and counts.get(n, 0) >= 2 and n not in seen:
+            if n and counts.get(n, 0) >= min(2, len(models)) and n not in seen:
                 seen.add(n)
                 yield n
     seen = set()
@@ -402,6 +414,7 @@ def _load_ensemble():
     _ENSEMBLE["models"] = models
     _ENSEMBLE["names"] = names
     print(f'ансамбль: {len(models)} моделей, {len(names)} общих патологий')
+    print(f'RAM после ансамбля: {_ram()}')
     return _ENSEMBLE
 
 
