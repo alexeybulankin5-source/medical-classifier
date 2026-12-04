@@ -218,10 +218,13 @@ def analyze_xray(uploaded_file):
         return
     with st.spinner('Разбираю снимок ансамблем моделей...'):
         x = torch.from_numpy(xrv.datasets.XRayResizer(224)(img)).unsqueeze(0)
-        ens_names, out, ens_spread = ensemble_predict(x)
+        ens_names, out, ens_spread, ens_votes = ensemble_predict(x)
     pairs = dict(zip(ens_names, out))
     spreads = dict(zip(ens_names, ens_spread))
-    confident = sorted(((n, s) for n, s in pairs.items() if s >= 0.5), key=lambda p: -p[1])[:5]
+    votes = dict(zip(ens_names, ens_votes))
+    confident = sorted(((n, s) for n, s in pairs.items()
+                        if s >= 0.5 and votes.get(n, 0) >= 2),
+                       key=lambda p: -p[1])[:5]
     _dis = [n for n, s in confident if spreads.get(n, 0.0) >= 0.35]
     if _dis:
         st.caption('Модели ансамбля заметно расходятся по: ' + ', '.join(_dis) +
@@ -392,9 +395,11 @@ def ensemble_predict(x):
         raw = [m(x)[0].detach().numpy() for m in ens["models"]]
     med = np.zeros(len(names), dtype=np.float32)
     spread = np.zeros(len(names), dtype=np.float32)
+    votes = np.zeros(len(names), dtype=np.int32)
     for i, n in enumerate(names):
         vals = [float(r[m.pathologies.index(n)])
                 for m, r in zip(ens["models"], raw) if n in m.pathologies]
         med[i] = np.median(vals)
         spread[i] = (max(vals) - min(vals)) if len(vals) > 1 else 0.0
-    return names, med, spread
+        votes[i] = sum(1 for v in vals if v >= 0.5)
+    return names, med, spread, votes
