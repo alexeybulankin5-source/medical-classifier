@@ -193,7 +193,7 @@ def analyze_xray(uploaded_file):
         _route_cls = None
     if _route_cls is not None:
         _rt = _route_cls(_a)
-        print(f'роутер: {_rt}')
+        print(f'роутер: {_rt}', flush=True)
         _rk = _rt.get('key')
         _conf = _rt.get('top')
         _conf_s = f' Уверенность маршрутизатора {_conf:.0%}.' if isinstance(_conf, (int, float)) else ''
@@ -374,7 +374,7 @@ def _load_ensemble():
         except Exception:
             pass
         return out
-    print(f'RAM перед ансамблем: {_ram()}')
+    print(f'RAM перед ансамблем: {_ram()}', flush=True)
     try:
         import memory_guard
         memory_guard.unload_router()
@@ -391,10 +391,11 @@ def _load_ensemble():
     for weights in specs:
         weights = weights[0]
         try:
+            print(f'RAM перед загрузкой {weights}: {_ram()}', flush=True)
             m = xrv.models.DenseNet(weights=weights)
             m.eval()
             models.append(m)
-            print(f'RAM после {weights}: {_ram()}')
+            print(f'RAM после {weights}: {_ram()}', flush=True)
         except Exception as _e:
             print(f'Модель ансамбля с весами {weights} недоступна: {_e}')
             st.info(f'Модель ансамбля с весами {weights} недоступна: {_e}')
@@ -419,7 +420,7 @@ def _load_ensemble():
     _ENSEMBLE["models"] = models
     _ENSEMBLE["names"] = names
     print(f'ансамбль: {len(models)} моделей, {len(names)} общих патологий')
-    print(f'RAM после ансамбля: {_ram()}')
+    print(f'RAM после ансамбля: {_ram()}', flush=True)
     return _ENSEMBLE
 
 
