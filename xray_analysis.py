@@ -367,8 +367,8 @@ def _load_ensemble():
     specs = [
         ('densenet121-res224-chex',),
         ('densenet121-res224-rsna',),
-        ('densenet121-res224-all',),
-        ('densenet121-res224-pc',),
+        #'densenet121-res224-all',),
+        #'densenet121-res224-pc',),
     ]
     models = []
     for weights in specs:
