@@ -180,6 +180,36 @@ def analyze_xray(uploaded_file):
         _a = np.clip((_a - _lo) / (_hi - _lo), 0.0, 1.0) * 255.0
     img = xrv.datasets.normalize(_a, maxval=255)
     # домен-фильтр: принимаем только снимки грудной клетки
+    # маршрутизатор входа: что вообще перед нами (модальность + область)
+    try:
+        from router import classify as _route_cls
+    except Exception:
+        _route_cls = None
+    if _route_cls is not None:
+        _rt = _route_cls(_a)
+        _rk = _rt.get('key')
+        _conf = _rt.get('top')
+        _conf_s = f' Уверенность маршрутизатора {_conf:.0%}.' if isinstance(_conf, (int, float)) else ''
+        if _rk == 'chest_ct':
+            st.error('Похоже, это КТ-срез' + _conf_s + ' КТ смотрится на вкладке '
+                     '"🔬 DICOM (МРТ/МСКТ): просмотр срезов" — здесь модель trained на рентгенах, разбор не выполняется.')
+            return
+        if _rk in ('brain_mri', 'other_mri'):
+            st.error('Похоже, это МРТ' + _conf_s + ' МРТ разбирается в другом разделе: профильная модель '
+                     'для МРТ пока не подключена, разбор не выполняется.')
+            return
+        if _rk == 'not_medical':
+            st.error('Похоже, это не медицинское изображение' + _conf_s + '. '
+                     'Приложение разбирает рентген грудной клетки (JPG/PNG или фото плёнки).')
+            return
+        if _rk == 'unsure':
+            st.caption('Маршрутизатор не уверен в типе изображения — разбор продолжен, '
+                       'но оценкам стоит доверять с осторожностью.')
+        elif _rk == 'other_xray':
+            st.warning('Похоже, это рентген другой области тела' + _conf_s + ' '
+                       'Модель обучена на снимках грудной клетки: оценки для другой области '
+                       'приблизительны. Интерпретирует врач.')
+        # chest_xray и router_unavailable — разбор идёт как обычно
     _ok, _why = looks_like_chest_xray(pil)
     if not _ok:
         st.error('Приложение разбирает только снимки грудной клетки. '
