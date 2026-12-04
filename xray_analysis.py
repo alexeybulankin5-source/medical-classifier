@@ -179,6 +179,12 @@ def analyze_xray(uploaded_file):
     else:
         _a = np.clip((_a - _lo) / (_hi - _lo), 0.0, 1.0) * 255.0
     img = xrv.datasets.normalize(_a, maxval=255)
+    # структурный фильтр: у шума нет пространственной структуры
+    if _structure_corr(_a) < 0.3:
+        st.error('Изображение не похоже на снимок: в нём нет пространственной '
+                 'структуры (похоже на шум или синтетику). '
+                 'Загрузите настоящий рентген грудной клетки.')
+        return
     # домен-фильтр: принимаем только снимки грудной клетки
     # маршрутизатор входа: что вообще перед нами (модальность + область)
     try:
@@ -377,15 +383,37 @@ def _load_ensemble():
     for m in models:
         for n in m.pathologies:
             counts[n] = counts.get(n, 0) + 1
-    names = [n for n in models[0].pathologies if counts.get(n, 0) >= 2]
+    def _clean(ns, seen):
+        for n in ns:
+            n = (n or '').strip()
+            if n and counts.get(n, 0) >= 2 and n not in seen:
+                seen.add(n)
+                yield n
+    seen = set()
+    names = list(_clean(models[0].pathologies, seen))
     for m in models[1:]:
-        for n in m.pathologies:
-            if counts.get(n, 0) >= 2 and n not in names:
-                names.append(n)
+        names += [n for n in _clean(m.pathologies, seen) if n not in names]
     _ENSEMBLE["models"] = models
     _ENSEMBLE["names"] = names
     print(f'ансамбль: {len(models)} моделей, {len(names)} общих патологий')
     return _ENSEMBLE
+
+
+
+def _structure_corr(a):
+    # минимальная лаг-1 автокорреляция по строкам и столбцам (на уменьшенной копии);
+    # у настоящих снимков она высокая, у пиксельного шума — около нуля
+    a = np.asarray(a, dtype=np.float32)
+    if a.shape[0] > 256:
+        a = a[::max(1, a.shape[0] // 256)]
+    if a.shape[1] > 256:
+        a = a[::max(1, a.shape[1] // 256)]
+    def _corr(x, y):
+        x = x - x.mean(); y = y - y.mean()
+        d = float(np.sqrt((x * x).sum() * (y * y).sum()))
+        return float((x * y).sum() / d) if d > 1e-9 else 0.0
+    return min(_corr(a[:, :-1].ravel(), a[:, 1:].ravel()),
+               _corr(a[:-1, :].ravel(), a[1:, :].ravel()))
 
 def ensemble_predict(x):
     # x — подготовленный тензор; возврат: (names, средние оценки)
