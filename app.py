@@ -890,7 +890,9 @@ with tab1:
                             log_unknown_query(user_input)
 
                     except Exception as e:
+                        import traceback as _tb
                         st.error(f"Произошла ошибка во время анализа: {e!s}")
+                        st.code(_tb.format_exc())
 
     # --- Ada-слой: уточняющие вопросы (переживают rerun формы) ---
     _q, _tops = st.session_state.get("adaptive_ctx", (None, None))
@@ -1428,7 +1430,7 @@ with tab5:
             _mc3.metric("Всего отзывов", len(_fb))
             if _down:
                 st.markdown("**👎 Последние негативные:**")
-                st.dataframe(_fb[_fb["оценка"] == "👎"].tail(10), use_container_width=True)
+                st.dataframe(_fb[_fb["оценка"] == "👎"].tail(10), width='stretch')
         else:
             st.info("Отзывы пока не собирались.")
     except Exception as e:

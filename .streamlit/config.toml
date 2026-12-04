@@ -5,3 +5,6 @@ backgroundColor = "#F0FAF9"
 secondaryBackgroundColor = "#E0F2F1"
 textColor = "#0F3533"
 font = "sans serif"
+
+[server]
+fileWatcherType = "none"

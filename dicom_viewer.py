@@ -54,7 +54,7 @@ def show_dicom(uploaded_file):
         if hi > lo:
             plane = np.clip(plane, lo, hi)
     img = 255 * (plane - plane.min()) / max(np.ptp(plane), 1e-6)
-    st.image(img.astype(np.uint8), use_container_width=True)
+    st.image(img.astype(np.uint8), width='stretch')
     try:
         from xray_analysis import _interpret_slice as _islice, RU_NAMES as _RU
         from router import classify as _route_cls
