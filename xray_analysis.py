@@ -362,6 +362,7 @@ def _load_ensemble():
     try:
         import memory_guard
         memory_guard.unload_router()
+        memory_guard.unload_e5()
     except Exception:
         pass
     specs = [
@@ -375,6 +376,15 @@ def _load_ensemble():
         weights = weights[0]
         try:
             m = xrv.models.DenseNet(weights=weights)
+        m.eval()
+        try:  # fp16: ~вдвое меньше RAM; проверяем прогоном, иначе откат к fp32
+            m = m.half()
+            with torch.no_grad():
+                m(torch.zeros(1, 1, 224, 224, dtype=torch.float16))
+            print('модель ансамбля: fp16')
+        except Exception:
+            m = m.float()
+            print('модель ансамбля: fp32 (fp16 не прошёл)')
             m.eval()
             models.append(m)
         except Exception as _e:
@@ -424,8 +434,10 @@ def ensemble_predict(x):
     # x — подготовленный тензор; возврат: (names, средние оценки)
     ens = _load_ensemble()
     names = ens["names"]
+    _d = ens["models"][0].conv1.weight.dtype
+    _x = x.to(_d) if _d != x.dtype else x
     with torch.no_grad():
-        raw = [m(x)[0].detach().numpy() for m in ens["models"]]
+        raw = [m(_x)[0].detach().numpy() for m in ens["models"]]
     med = np.zeros(len(names), dtype=np.float32)
     spread = np.zeros(len(names), dtype=np.float32)
     votes = np.zeros(len(names), dtype=np.int32)
