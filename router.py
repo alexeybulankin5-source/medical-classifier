@@ -3,8 +3,6 @@ import hashlib
 import numpy as np
 import torch
 
-# 7 меток: модальность + область + «не медицина». Промпты — на английском,
-# так модель обучена; пользователю отдаем русские подписи.
 _LABELS = [
     ("chest_xray",  "Рентген грудной клетки",       "a chest X-ray radiograph of an adult"),
     ("other_xray",  "Рентген другой области",        "an X-ray radiograph of a body part other than the chest"),
@@ -16,24 +14,38 @@ _LABELS = [
 ]
 _PROMPTS = [p for _, _, p in _LABELS]
 _RU = {k: ru for k, ru, _ in _LABELS}
-_SUPPORTED = {"chest_xray", "chest_ct"}
+_CANDIDATES = [
+    ("hf-hub:microsoft/BiomedCLIP-PubMedBERT_256-vit_base_patch16_224", True),
+    ("ViT-B-32", "laion2b_s34b_b79k"),
+]
 _MEM = {}
-_MODEL = {}
+_STATE = {"model": None, "preprocess": None, "text": None, "name": None}
 
 def _get():
-    if "mp" not in _MODEL:
-        import open_clip
-        model, preprocess = open_clip.create_model_from_pretrained(
-            "hf-hub:microsoft/BiomedCLIP-PaLM-3.3-224x224")
-        model.eval()
-        tok = open_clip.get_tokenizer("hf-hub:microsoft/BiomedCLIP-PaLM-3.3-224x224")
-        with torch.no_grad():
-            text = tok(_PROMPTS)
-            tf = model.get_text_features(text)
-            tf = tf / tf.norm(dim=-1, keepdim=True)
-        _MODEL["mp"] = (model, preprocess)
-        _MODEL["text"] = tf
-    return _MODEL["mp"], _MODEL["text"]
+    if _STATE["model"] is not None:
+        return _STATE
+    import open_clip
+    last = None
+    for mid, pre in _CANDIDATES:
+        try:
+            if isinstance(pre, str):
+                model, preprocess = open_clip.create_model_from_pretrained(
+                    mid, pretrained=pre)
+                tok = open_clip.get_tokenizer(mid)
+            else:
+                model, preprocess = open_clip.create_model_from_pretrained(mid)
+                tok = open_clip.get_tokenizer(mid)
+            model.eval()
+            with torch.no_grad():
+                text = tok(_PROMPTS)
+                tf = model.encode_text(text)
+                tf = tf / tf.norm(dim=-1, keepdim=True)
+            _STATE.update(model=model, preprocess=preprocess, text=tf, name=mid)
+            print("роутер: загружен", mid)
+            return _STATE
+        except Exception as e:
+            last = e
+    raise last
 
 def _to_pil(a):
     from PIL import Image
@@ -50,10 +62,11 @@ def _to_pil(a):
 
 def _impl(a):
     try:
-        (model, preprocess), tf = _get()
+        _get()
+        model, preprocess, tf = _STATE["model"], _STATE["preprocess"], _STATE["text"]
         img = preprocess(_to_pil(a)).unsqueeze(0)
         with torch.no_grad():
-            f = model.get_image_features(img)
+            f = model.encode_image(img)
             f = f / f.norm(dim=-1, keepdim=True)
             sims = (f @ tf.T)[0]
             probs = torch.softmax(model.logit_scale.exp() * sims, dim=0).numpy()
@@ -75,7 +88,6 @@ def _impl(a):
         return {"key": "router_unavailable", "error": str(e)}
 
 def classify(arr2d):
-    # оценка с мемоизацией: один и тот же срез не пересчитывается повторно
     a = np.ascontiguousarray(arr2d, dtype=np.float32)
     key = hashlib.md5(a.tobytes()).hexdigest()
     if key in _MEM:
