@@ -68,6 +68,12 @@ EMB_PATH = os.path.join(PROJECT_PATH, 'class_embeddings.npz')
 def _get_encoder():
     return SentenceTransformer("intfloat/multilingual-e5-small")
 
+def _encoder():
+    global encoder
+    if encoder is None:
+        encoder = _get_encoder()
+    return encoder
+
 @st.cache_resource
 def load_resources(_kb_md5=''):
     global kb, encoder, CLASS_NAMES, CLASS_EMBEDDINGS
