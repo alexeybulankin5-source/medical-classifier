@@ -86,8 +86,8 @@ def load_resources(_kb_md5=''):
             st.error("❌ Файл class_embeddings.npz не найден")
             st.stop()
             
-        # Инициализация энкодера
-        encoder = _get_encoder()
+        # Энкодер не грузим на старте — лениво через _encoder()
+        encoder = None
         
     except Exception as e:
         st.error(f"Ошибка: {e!s}")
@@ -257,7 +257,7 @@ def log_unknown_query(query: str):
             return False
     
     try:
-        user_emb = encoder.encode(["query: " + query])[0]
+        user_emb = _encoder().encode(["query: " + query])[0]
         sims = get_scores_for_names(query, CLASS_NAMES)
         
         if np.max(sims) < 0.55:
@@ -572,7 +572,7 @@ with tab1:
                 with st.spinner("Анализ..."):
                     try:
                         # Кодируем запрос
-                        user_emb = encoder.encode(["query: " + user_input])[0]
+                        user_emb = _encoder().encode(["query: " + user_input])[0]
                         sims = get_scores_for_names(user_input, CLASS_NAMES)
                     
                         # --- переранжировка по ответам уточняющих вопросов ---

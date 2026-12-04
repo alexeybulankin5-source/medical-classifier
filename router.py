@@ -69,7 +69,7 @@ def _impl(a):
     try:
         _get()
         model, preprocess, tf = _STATE["model"], _STATE["preprocess"], _STATE["text"]
-        img = preprocess(_to_pil(a)).unsqueeze(0)
+        img = preprocess(_to_pil(a)).unsqueeze(0).to(_STATE.get('dtype', torch.float32))
         with torch.no_grad():
             f = model.encode_image(img)
             f = f / f.norm(dim=-1, keepdim=True)

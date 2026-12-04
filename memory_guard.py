@@ -26,3 +26,27 @@ def unload_ensemble():
             print('ансамбль рентгена выгружен из памяти (освобождено место)')
     except Exception as e:
         print('unload_ensemble:', e)
+
+def unload_e5():
+    """e5 нужен только текстовому RAG — на снимках выгружаем."""
+    try:
+        import streamlit as st
+        st.cache_resource.clear()
+    except Exception as e:
+        print('unload_e5 cache:', e)
+    try:
+        import sys
+        m = sys.modules.get('__main__')
+        if m is not None and hasattr(m, 'encoder'):
+            m.encoder = None
+    except Exception as e:
+        print('unload_e5 main:', e)
+    try:
+        import pipeline
+        pipeline._CACHE['sbert'] = None
+        pipeline._SHARED['enc'] = None
+    except Exception as e:
+        print('unload_e5 pipeline:', e)
+    import gc
+    gc.collect()
+    print('e5 выгружен (вернётся лениво, когда снова понадобится)')

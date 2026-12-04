@@ -125,7 +125,12 @@ def build():
     for c, idxs in by_cls.items():
         test.update(random.sample(idxs, max(1, int(0.1 * len(idxs)))))
     train = [i for i in range(len(texts)) if i not in test]
-    sbert = SentenceTransformer(ENCODER_NAME)
+    sbert = _SHARED["enc"] if _SHARED["enc"] is not None else SentenceTransformer(ENCODER_NAME)
+    try:
+        sbert.half(); sbert.encode(["тест"])
+    except Exception:
+        sbert.float()
+    use_shared_encoder(sbert)
     X = np.asarray(sbert.encode(["query: " + t for t in texts], convert_to_numpy=True, batch_size=64), dtype=np.float32)
     X = _norm(X)
     counts = Counter(labels[i] for i in train)
