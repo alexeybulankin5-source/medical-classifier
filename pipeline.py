@@ -12,6 +12,7 @@ ENCODER_NAME = "intfloat/multilingual-e5-small"
 CLIN = re.compile(r"\b(гипо|гипер|ит\b|синдром|недостаточн|обострени|рецидив|хроническ|терапи|патологи)\w*", re.IGNORECASE)
 PKL = "ensemble.pkl"
 _CACHE = {}
+_SHARED = {"enc": None}
 
 MIN_SCORE = 0.55
 MIN_MARGIN = 0.08
@@ -67,8 +68,14 @@ def _final_vec(q, C):
             cosmax[j] = (q @ Xtr[idxc_by[c]].T).max()
     return 0.35 * proba + 0.65 * cosmax
 
+def _get_sbert():
+    if _CACHE.get("sbert") is None:
+        _CACHE["sbert"] = SentenceTransformer(ENCODER_NAME)
+        print("e5 загружен лениво (первый текстовый запрос)", flush=True)
+    return _CACHE["sbert"]
+
 def _encode(text):
-    return _norm(np.asarray(_CACHE["sbert"].encode(["query: " + text[:400]],
+    return _norm(np.asarray(_get_sbert().encode(["query: " + text[:400]],
                 convert_to_numpy=True), dtype=np.float32))[0]
 
 def score_vector(text):
@@ -167,7 +174,7 @@ def warm():
         try:
             obj = pickle.load(open(PKL, "rb"))
             if obj.get("md5") == md5:
-                obj["sbert"] = SentenceTransformer(ENCODER_NAME)
+                obj["sbert"] = None  # энкодер загрузится лениво при первом текстовом запросе
                 _CACHE.update(obj)
                 print("ансамбль загружен из ensemble.pkl (md5 совпал)")
                 return

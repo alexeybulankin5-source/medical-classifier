@@ -392,7 +392,10 @@ def _load_ensemble():
         weights = weights[0]
         try:
             print(f'RAM перед загрузкой {weights}: {_ram()}', flush=True)
-            m = xrv.models.DenseNet(weights=weights)
+            if weights == 'densenet121-res224-chex':
+                m = _load_model()  # общая копия из кэша Streamlit, не вторая
+            else:
+                m = xrv.models.DenseNet(weights=weights)
             m.eval()
             models.append(m)
             print(f'RAM после {weights}: {_ram()}', flush=True)
