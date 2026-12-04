@@ -1,3 +1,9 @@
+import os
+import streamlit as st
+
+for k in ('HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN'):
+    if k not in os.environ and k in st.secrets:
+        os.environ[k] = st.secrets[k]
 import json
 import os
 
