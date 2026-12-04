@@ -438,7 +438,10 @@ def ensemble_predict(x):
     # x — подготовленный тензор; возврат: (names, средние оценки)
     ens = _load_ensemble()
     names = ens["names"]
-    _d = ens["models"][0].conv1.weight.dtype
+    try:
+        _d = next(ens["models"][0].parameters()).dtype
+    except Exception:
+        _d = x.dtype
     _x = x.to(_d) if _d != x.dtype else x
     with torch.no_grad():
         raw = [m(_x)[0].detach().numpy() for m in ens["models"]]
