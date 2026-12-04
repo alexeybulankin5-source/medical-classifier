@@ -193,6 +193,7 @@ def analyze_xray(uploaded_file):
         _route_cls = None
     if _route_cls is not None:
         _rt = _route_cls(_a)
+        print(f'роутер: {_rt}')
         _rk = _rt.get('key')
         _conf = _rt.get('top')
         _conf_s = f' Уверенность маршрутизатора {_conf:.0%}.' if isinstance(_conf, (int, float)) else ''
@@ -228,8 +229,9 @@ def analyze_xray(uploaded_file):
     pairs = dict(zip(ens_names, out))
     spreads = dict(zip(ens_names, ens_spread))
     votes = dict(zip(ens_names, ens_votes))
+    _mv = min(2, max(votes.values())) if votes else 1
     confident = sorted(((n, s) for n, s in pairs.items()
-                        if s >= 0.5 and votes.get(n, 0) >= 2),
+                        if s >= 0.5 and votes.get(n, 0) >= _mv),
                        key=lambda p: -p[1])[:5]
     _dis = [n for n, s in confident if spreads.get(n, 0.0) >= 0.35]
     if _dis:
@@ -240,6 +242,9 @@ def analyze_xray(uploaded_file):
     if not confident:
         st.info('Уверенных признаков из списка модели не набралось (порог 0,5). '
                 'Это не гарантия отсутствия изменений — покажите снимок врачу.')
+        with st.expander('Показать сырые оценки модели (не диагностические)'):
+            for name, score in sorted(pairs.items(), key=lambda kv: -kv[1])[:10]:
+                st.markdown(f'- {RU_NAMES.get(name, name)} — уверенность модели {score:.0%}')
         return
     _high = sum(1 for s in pairs.values() if s >= 0.7)
     if _high >= 4:
