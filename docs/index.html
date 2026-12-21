@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MedBot Duo</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 16px; background: #f7f9fb; }
+  h1 { font-size: 1.4rem; }
+  .tabs { display: flex; gap: 8px; margin: 10px 0; }
+  .tabs button { flex: 1; padding: 10px; border: 1px solid #ccd; border-radius: 10px; background: #fff; cursor: pointer; }
+  .tabs button.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .panel { display: none; }
+  .panel.show { display: block; }
+  #chat { height: 50vh; overflow-y: auto; background: #fff; border: 1px solid #dde3ea; border-radius: 12px; padding: 12px; }
+  .msg { max-width: 85%; margin: 6px 0; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; }
+  .user { background: #dbeafe; margin-left: auto; }
+  .bot  { background: #e7f6ec; }
+  .note { font-size: .78rem; color: #667; font-style: italic; }
+  #row { display: flex; gap: 8px; margin-top: 10px; }
+  #q, #c { flex: 1; padding: 10px; border: 1px solid #ccd; border-radius: 10px; }
+  .go { padding: 10px 18px; border: none; border-radius: 10px; background: #2563eb; color: #fff; cursor: pointer; }
+  .go:disabled { background: #9db4e8; }
+  #cres { margin-top: 10px; padding: 10px; background: #fff; border: 1px solid #dde3ea; border-radius: 12px; }
+</style>
+</head>
+<body>
+<h1>🩺 MedBot Duo</h1>
+<p class="note">Справочный ассистент. Не заменяет консультацию врача.</p>
+
+<div class="tabs">
+  <button id="tab-chat" class="active">Чат</button>
+  <button id="tab-class">Классификатор</button>
+</div>
+
+<div id="panel-chat" class="panel show">
+  <div id="chat"></div>
+  <div id="row">
+    <input id="q" placeholder="Ваш вопрос…" autofocus>
+    <button class="go" id="send">Отправить</button>
+  </div>
+</div>
+
+<div id="panel-class" class="panel">
+  <p>Опишите жалобу — я предложу 3 наиболее вероятных направления для консультации.</p>
+  <div id="row">
+    <input id="c" placeholder="Например: болит голова третий день, температура 37,5">
+    <button class="go" id="crun">Определить</button>
+  </div>
+  <div id="cres" class="note">Здесь появится результат.</div>
+</div>
+
+<script>
+const PROXY_URL = "https://functions.yandexcloud.net/d4et4dfv74fpt1tgp1r1";
+const SYSTEM_PROMPT =
+  "Ты — MedBot Duo, информационный медицинский ассистент. Отвечай кратко, " +
+  "понятно и структурированно. Ты не ставишь диагнозы и не назначаешь лечение; " +
+  "при серьёзных симптомах советуй обратиться к врачу. Не называй точные дозировки.";
+
+const chat = document.getElementById("chat");
+const q = document.getElementById("q");
+const send = document.getElementById("send");
+const history = [{ role: "system", text: SYSTEM_PROMPT }];
+
+let deviceId = localStorage.getItem("medbot_device_id");
+if (!deviceId) {
+  deviceId = crypto.randomUUID();
+  localStorage.setItem("medbot_device_id", deviceId);
+}
+
+function post(payload) {
+  return fetch(PROXY_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+function add(text, cls) {
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  d.textContent = text;
+  chat.appendChild(d);
+  chat.scrollTop = chat.scrollHeight;
+  return d;
+}
+
+async function ask() {
+  const text = q.value.trim();
+  if (!text) return;
+  q.value = "";
+  add("Вы: " + text, "user");
+  send.disabled = true;
+  const wait = add("MedBot печатает…", "bot");
+  history.push({ role: "user", text });
+  try {
+    const r = await post({ device_id: deviceId, messages: history });
+    if (r.status === 429) throw new Error("Суточный лимит запросов исчерпан. Попробуйте завтра.");
+    const data = await r.json();
+    wait.textContent = data.answer || "Сервер вернул пустой ответ.";
+    history.push({ role: "assistant", text: data.answer });
+  } catch (e) {
+    wait.textContent = e.message || "Нет связи с сервером. Проверьте интернет.";
+  }
+  send.disabled = false;
+  q.focus();
+}
+
+send.onclick = ask;
+q.addEventListener("keydown", e => { if (e.key === "Enter") ask(); });
+
+// ===== Классификатор =====
+const cInput = document.getElementById("c");
+const cRun = document.getElementById("crun");
+const cRes = document.getElementById("cres");
+
+async function classify() {
+  const text = cInput.value.trim();
+  if (!text) return;
+  cRun.disabled = true;
+  cRes.textContent = "Определяю…";
+  try {
+    const r = await post({ device_id: deviceId, action: "classify", text });
+    if (r.status === 429) throw new Error("Суточный лимит запросов исчерпан. Попробуйте завтра.");
+    const data = await r.json();
+    if (data.results && data.results.length) {
+      cRes.textContent = "Возможные направления:\n" +
+        data.results.map((x, i) => `${i + 1}. ${x.name} — ${Math.round(x.score * 100)}%`).join("\n") +
+        "\n\nЭто предварительная оценка, не диагноз.";
+    } else {
+      cRes.textContent = "Не удалось определить класс. Переформулируйте жалобу.";
+    }
+  } catch (e) {
+    cRes.textContent = e.message || "Нет связи с сервером.";
+  }
+  cRun.disabled = false;
+}
+cRun.onclick = classify;
+cInput.addEventListener("keydown", e => { if (e.key === "Enter") classify(); });
+
+// ===== Переключение вкладок =====
+function showTab(id) {
+  document.getElementById("panel-chat").classList.toggle("show", id === "chat");
+  document.getElementById("panel-class").classList.toggle("show", id === "class");
+  document.getElementById("tab-chat").classList.toggle("active", id === "chat");
+  document.getElementById("tab-class").classList.toggle("active", id === "class");
+}
+document.getElementById("tab-chat").onclick = () => showTab("chat");
+document.getElementById("tab-class").onclick = () => showTab("class");
+</script>
+</body>
+</html>
